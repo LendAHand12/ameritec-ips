@@ -4,13 +4,15 @@ import ApiError from '../utils/ApiError.js'
 import { TOKEN_PURPOSE, verifyToken } from '../utils/tokens.js'
 
 export const SESSION_COOKIE = 'token'
+// A sign-in at its 2FA step, after the face check: 5 minutes
+export const LOGIN_2FA_COOKIE = 'login_2fa'
 export const ADMIN_SESSION_COOKIE = 'admin_token'
 
 export async function protect(req, res, next) {
   const token = req.cookies?.[SESSION_COOKIE]
   if (!token) throw new ApiError(401, 'Not authenticated', undefined, 'UNAUTHENTICATED')
 
-  const { sub, iat } = verifyToken(token, TOKEN_PURPOSE.SESSION, { code: 'UNAUTHENTICATED', message: 'Session expired' })
+  const { sub, iat, fa } = verifyToken(token, TOKEN_PURPOSE.SESSION, { code: 'UNAUTHENTICATED', message: 'Session expired' })
   const user = await User.findById(sub)
   // A password reset invalidates every session issued before it
   const invalidatedAt = Math.max(user?.passwordChangedAt?.getTime() ?? 0, user?.sessionsRevokedAt?.getTime() ?? 0)
@@ -22,6 +24,8 @@ export async function protect(req, res, next) {
   }
 
   req.user = user
+  // When this session's last face check passed (unix seconds; 0 for none), for sensitive actions
+  req.faceAt = fa ?? 0
   next()
 }
 

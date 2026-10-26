@@ -10,7 +10,10 @@ export const TOKEN_PURPOSE = {
   TWO_FACTOR_VERIFIED: '2fa_verified',
   LOGIN_2FA: 'login_2fa',
   ADMIN_LOGIN_2FA: 'admin_login_2fa',
-  FACE_SCAN: 'face_scan',
+  // A sign-in waiting for its face check: it can only verify the saved face
+  FACE_PENDING: 'face_pending',
+  // After an email code, for an account with no saved face yet: it can save one
+  FACE_ENROL: 'face_enrol',
 }
 
 export function signToken(purpose, payload, expiresIn) {
