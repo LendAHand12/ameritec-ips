@@ -1,0 +1,14 @@
+*
+!package.json
+!client/
+client/node_modules
+client/dist
+client/.env
+client/.env.*
+!client/.env.example
+!ai-engine/packages/face-sdk/
+ai-engine/packages/face-sdk/node_modules
+ai-engine/packages/face-sdk/dist
+!ai-engine/apps/vendor/fetch.sh
+!server/src/face/envelope.js
+!tls/nginx.conf
