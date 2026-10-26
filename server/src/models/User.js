@@ -1,5 +1,4 @@
 import mongoose from 'mongoose'
-import bcrypt from 'bcryptjs'
 import { generateReferralCode } from '../utils/referralCode.js'
 
 export const DOCUMENT_TYPES = ['national_id', 'passport', 'drivers_license']
@@ -13,6 +12,9 @@ const emailVerificationSchema = new mongoose.Schema(
     expiresAt: Date,
     attempts: { type: Number, default: 0 },
     lastSentAt: Date,
+    // Tries across every code since failuresSince: a new code does not reset them
+    failures: { type: Number, default: 0 },
+    failuresSince: Date,
   },
   { _id: false },
 )
@@ -23,7 +25,6 @@ const userSchema = new mongoose.Schema(
     email: { type: String, required: true, unique: true, trim: true, lowercase: true },
     phone: { type: String, required: true, unique: true },
     phoneCountry: { type: String, uppercase: true },
-    password: { type: String, required: true, select: false },
 
     referralCode: { type: String, unique: true },
     referredBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
@@ -34,16 +35,11 @@ const userSchema = new mongoose.Schema(
       backImage: String,
       supportingImage: String,
     },
-    // True only once an admin approved the face scan (it is optional at sign-up and can be added later)
+    // True once the face is saved with its liveness check passed (the face check, face/routes.js), unless an admin rejects it
     faceVerified: { type: Boolean, default: false },
-    // Result of the FaceTec scan (the biometric data itself stays on the FaceTec host)
-    faceTecTid: { type: String, unique: true, sparse: true },
-    ageEstimate: Number,
-    // The one start-face-scan link that may still be completed (single use)
-    faceScanSession: { jti: String, startedAt: Date },
+    // The saved face itself is a signed, encrypted template in FaceTemplate; no image is kept
     face: {
       status: { type: String, enum: Object.values(FACE_STATUS), default: FACE_STATUS.NONE },
-      image: String, // file in storage/kyc, never served statically
       submittedAt: Date,
       reviewedAt: Date,
       reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin' },
@@ -81,7 +77,6 @@ const userSchema = new mongoose.Schema(
     // Where commission withdrawals are paid (USDT, BNB Smart Chain). Changing it needs an authenticator code.
     withdrawalWallet: { address: String, updatedAt: Date },
 
-    passwordReset: { type: emailVerificationSchema, select: false },
     passwordChangedAt: Date,
     // "Sign out of other devices": sessions issued before this are no longer valid
     sessionsRevokedAt: Date,
@@ -92,11 +87,6 @@ const userSchema = new mongoose.Schema(
       transform(doc, ret) {
         delete ret.password
         delete ret.emailVerification
-        if (ret.face) {
-          ret.face.hasImage = !!doc.face?.image // photos from before the FaceTec flow
-          delete ret.face.image
-        }
-        delete ret.faceScanSession
         delete ret.__v
         if (ret.twoFactor) {
           delete ret.twoFactor.secret
@@ -109,17 +99,10 @@ const userSchema = new mongoose.Schema(
 )
 
 userSchema.pre('save', async function () {
-  if (this.isModified('password')) {
-    this.password = await bcrypt.hash(this.password, 12)
-  }
   if (!this.referralCode) {
     do this.referralCode = generateReferralCode()
     while (await this.constructor.exists({ referralCode: this.referralCode }))
   }
 })
-
-userSchema.methods.comparePassword = function (candidate) {
-  return bcrypt.compare(candidate, this.password)
-}
 
 export default mongoose.model('User', userSchema)

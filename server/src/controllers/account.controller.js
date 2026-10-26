@@ -10,19 +10,21 @@ import { SESSION_COOKIE } from '../middlewares/auth.js'
 import { TOKEN_PURPOSE, signToken, verifyToken } from '../utils/tokens.js'
 import { generateTwoFactorSecret, verifyTwoFactorCode } from '../services/twoFactor.service.js'
 import { assertSensitiveAuth, assertTwoFactor } from '../services/withdrawal.service.js'
-import { hasFaceImage, sendFaceImage } from '../services/facetec.service.js'
+import { isFresh } from '../face/facePass.js'
+import { sealField, sendPrivateFile } from '../utils/atRest.js'
 
 const REMEMBER_ME_EXPIRES_IN = '30d'
 
 /**
  * Gives this device a brand-new session cookie. Used after something invalidated older sessions
- * (password change, "sign out everywhere"), so the person doing it isn't thrown out too.
+ * ("sign out everywhere"), so the person doing it isn't thrown out too. Its face check carries over.
  */
 function reissueSession(req, res, user) {
   const old = jwt.decode(req.cookies?.[SESSION_COOKIE] ?? '')
   // A "remember me" login lasts 30 days: keep that promise
   const remember = !!old && old.exp - old.iat >= 29 * 24 * 60 * 60
-  const token = signToken(TOKEN_PURPOSE.SESSION, { sub: user.id }, remember ? REMEMBER_ME_EXPIRES_IN : env.jwt.expiresIn)
+  const face = old?.fa ? { fa: old.fa, fid: old.fid } : {}
+  const token = signToken(TOKEN_PURPOSE.SESSION, { sub: user.id, ...face }, remember ? REMEMBER_ME_EXPIRES_IN : env.jwt.expiresIn)
   const { exp } = jwt.decode(token)
   res.cookie(SESSION_COOKIE, token, {
     httpOnly: true,
@@ -56,18 +58,16 @@ export async function getAccount(req, res) {
       faceVerified: !!user.faceVerified,
       // The 3 photos an account needs before it can be approved: document front, back, and the person holding it
       photos: identityPhotos(user),
-      // Optional at sign-up: "none" until the person adds one, then pending → approved / rejected by an admin
+      // Saved right after the email code; approved once saved with its liveness check passed, unless an admin rejects it
       face: {
         status: user.faceVerified ? FACE_STATUS.APPROVED : (user.face?.status ?? FACE_STATUS.NONE),
         submittedAt: user.face?.submittedAt ?? null,
         reviewedAt: user.face?.reviewedAt ?? null,
         rejectionReason: user.face?.status === FACE_STATUS.REJECTED ? (user.face?.rejectionReason ?? null) : null,
-        hasImage: hasFaceImage(user),
       },
     },
     security: {
       twoFactorEnabled: !!user.twoFactor?.enabled,
-      passwordChangedAt: user.passwordChangedAt ?? null,
     },
   })
 }
@@ -108,16 +108,10 @@ export async function getIdentityImage(req, res) {
   const field = PHOTO_FIELDS[req.params.side]
   const filename = field && req.user.identity?.[field]
   if (!filename) throw new ApiError(404, 'Image not found')
-  res.set('Cache-Control', 'private, no-store')
-  res.sendFile(path.basename(filename), { root: path.resolve(env.kyc.dir) })
+  await sendPrivateFile(res, env.kyc.dir, filename)
 }
 
-/** The signed-in user's own face scan photo. */
-export async function getFaceImage(req, res) {
-  await sendFaceImage(res, req.user)
-}
-
-/** Changes the phone number used for sign-in. Needs a fresh authenticator code. */
+/** Changes the phone number used for sign-in. Needs a fresh authenticator code or face check. */
 export async function updatePhone(req, res) {
   const { phoneCountry, phoneNumber } = req.body
   const phone = normalizePhone(phoneNumber, phoneCountry)
@@ -127,33 +121,12 @@ export async function updatePhone(req, res) {
     throw new ApiError(409, 'Phone number is already registered', { phoneNumber: 'Phone number is already registered' })
   }
 
-  await assertSensitiveAuth(req.user._id, req.body)
+  await assertSensitiveAuth(req, req.body)
   const user = await User.findById(req.user._id)
   user.phone = phone
   user.phoneCountry = phoneCountry
   await user.save()
   res.json({ phone: user.phone })
-}
-
-/** Needs the current password and an authenticator code; every other device is signed out. */
-export async function changePassword(req, res) {
-  const { currentPassword, newPassword, code } = req.body
-  const user = await User.findById(req.user._id).select('+password')
-  if (!(await user.comparePassword(currentPassword))) {
-    throw new ApiError(400, 'Incorrect current password', { currentPassword: 'Incorrect password' }, 'WRONG_PASSWORD')
-  }
-  if (await user.comparePassword(newPassword)) {
-    throw new ApiError(400, 'Choose a password you haven’t used just now', { newPassword: 'Same as your current password' })
-  }
-
-  // The current password was just checked, so users without two-factor have nothing more to prove
-  await assertSensitiveAuth(user._id, { code, password: currentPassword })
-  const fresh = await User.findById(user._id).select('+password')
-  fresh.password = newPassword
-  fresh.passwordChangedAt = new Date()
-  await fresh.save()
-  reissueSession(req, res, fresh)
-  res.json({ passwordChangedAt: fresh.passwordChangedAt })
 }
 
 /** The session this request belongs to (we don't keep a device list: sessions are signed tokens). */
@@ -180,13 +153,13 @@ export async function signOutOtherSessions(req, res) {
 
 // ---- Two-factor authentication (optional: switch it on or off from here) ----
 
-/** Step 1: confirm the password, get a QR code + secret. Nothing is saved until the code is verified. */
+const faceCheckFirst = () => new ApiError(403, 'Check your face first', undefined, 'FACE_CHECK_REQUIRED')
+
+/** Step 1: after a fresh face check, get a QR code + secret. Nothing is saved until the code is verified. */
 export async function setupTwoFactor(req, res) {
-  const user = await User.findById(req.user._id).select('+password')
+  const user = await User.findById(req.user._id)
   if (user.twoFactor?.enabled) throw new ApiError(409, 'Two-factor authentication is already on')
-  if (!(await user.comparePassword(req.body.password))) {
-    throw new ApiError(400, 'Incorrect password', { password: 'Incorrect password' }, 'PASSWORD_INVALID')
-  }
+  if (!isFresh(req.faceAt)) throw faceCheckFirst()
   const { secret, qrCode } = await generateTwoFactorSecret(user.email)
   const setupToken = signToken(TOKEN_PURPOSE.TWO_FACTOR_SETUP, { sub: user.id, secret }, '15m')
   res.json({ secret, qrCode, setupToken })
@@ -203,18 +176,16 @@ export async function enableTwoFactor(req, res) {
   if (step === null) throw new ApiError(400, 'Incorrect code', { code: 'Incorrect code' }, 'CODE_INVALID')
 
   const user = await User.findById(req.user._id)
-  user.twoFactor = { enabled: true, secret, lastUsedStep: step }
+  user.twoFactor = { enabled: true, secret: sealField(secret, user._id), lastUsedStep: step }
   await user.save()
   res.json({ twoFactorEnabled: true })
 }
 
-/** Turning it off needs the password and a current code, so a stolen session can't weaken the account. */
+/** Turning it off needs a fresh face check and a current code, so a stolen session can't weaken the account. */
 export async function disableTwoFactor(req, res) {
-  const user = await User.findById(req.user._id).select('+password')
+  const user = await User.findById(req.user._id)
   if (!user.twoFactor?.enabled) throw new ApiError(409, 'Two-factor authentication is already off')
-  if (!(await user.comparePassword(req.body.password))) {
-    throw new ApiError(400, 'Incorrect password', { password: 'Incorrect password' }, 'PASSWORD_INVALID')
-  }
+  if (!isFresh(req.faceAt)) throw faceCheckFirst()
   await assertTwoFactor(user._id, req.body.code)
   const fresh = await User.findById(user._id)
   fresh.twoFactor = { enabled: false }

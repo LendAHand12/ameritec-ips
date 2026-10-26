@@ -23,13 +23,6 @@ export async function notifyAdminsTelegram(text) {
 
 const REVIEW_URL = () => `${env.clientUrl}/admin/transactions?status=pending_review`
 
-/** A face scan was submitted and needs an admin to approve it. */
-export function notifyFaceSubmitted(user) {
-  return notifyAdminsTelegram(
-    ['🧑 <b>Face scan to review</b>', `User: ${esc(user?.fullName)} (${esc(user?.email)})`, `Review: ${env.clientUrl}/admin/users`].join('\n'),
-  )
-}
-
 /** A user asked to withdraw commission: an admin has to send the USDT and mark it paid. */
 export function notifyWithdrawalRequested(withdrawal, user) {
   const lines = [

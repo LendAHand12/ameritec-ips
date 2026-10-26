@@ -1,0 +1,10 @@
+{
+  "name": "ips-face-crypto",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "mldsa-wasm": "0.0.4",
+    "mlkem-wasm": "0.0.7"
+  }
+}
