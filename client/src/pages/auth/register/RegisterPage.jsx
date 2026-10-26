@@ -30,8 +30,6 @@ export default function RegisterPage() {
       phoneNumber: '',
       // The URL wins on first render; ReferralTracker stores it for later visits
       referralCode: normalizeReferralCode(searchParams.get(REFERRAL_PARAM)) || getStoredReferralCode(),
-      password: '',
-      confirmPassword: '',
       acceptTerms: false,
     },
     referrer: null,
