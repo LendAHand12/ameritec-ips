@@ -4,6 +4,7 @@ import env from '../config/env.js'
 import Order, { ORDER_STATUS } from '../models/Order.js'
 import { getSettings } from '../models/Setting.js'
 import ApiError from '../utils/ApiError.js'
+import { sendPrivateFile } from '../utils/atRest.js'
 import { withLineBreaks } from '../utils/text.js'
 import { VI, sendExcel, stamp } from '../utils/excel.js'
 import { fromCents, toCents } from '../utils/money.js'
@@ -200,8 +201,7 @@ export async function uploadCertificate(req, res) {
 export async function getCertificate(req, res) {
   const order = await findOrderOrThrow(req.params.id)
   if (!order.certificate?.filename) throw new ApiError(404, 'No certificate uploaded')
-  res.set('Cache-Control', 'private, no-store')
-  res.sendFile(path.basename(order.certificate.filename), { root: path.resolve(env.certificates.dir) })
+  await sendPrivateFile(res, env.certificates.dir, order.certificate.filename)
 }
 
 // ---- Operational parameters ----
@@ -281,7 +281,6 @@ export async function uploadZelleQr(req, res) {
 export async function getZelleQrAdmin(req, res) {
   const { payment } = await getSettings()
   if (!payment.zelle.qrImage) throw new ApiError(404, 'No QR uploaded')
-  res.set('Cache-Control', 'private, no-store')
-  res.sendFile(path.basename(payment.zelle.qrImage), { root: path.resolve(env.settingsDir) })
+  await sendPrivateFile(res, env.settingsDir, payment.zelle.qrImage)
 }
 

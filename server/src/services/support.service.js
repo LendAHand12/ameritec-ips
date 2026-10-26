@@ -1,9 +1,9 @@
-import path from 'path'
 import mongoose from 'mongoose'
 import env from '../config/env.js'
 import { nextSequence } from '../models/Counter.js'
 import SupportTicket, { OPEN_TICKET_STATUSES, TICKET_STATUS } from '../models/SupportTicket.js'
 import ApiError from '../utils/ApiError.js'
+import { sendPrivateFile } from '../utils/atRest.js'
 
 const DAY = 24 * 60 * 60 * 1000
 
@@ -82,6 +82,5 @@ export function setStatus(ticket, status, actor) {
 export function sendAttachment(res, ticket, attachmentId) {
   const attachment = ticket.messages.flatMap((m) => m.attachments).find((a) => a.id === attachmentId)
   if (!attachment) throw new ApiError(404, 'Attachment not found')
-  res.set('Cache-Control', 'private, max-age=300')
-  res.sendFile(path.basename(attachment.filename), { root: path.resolve(env.supportDir) })
+  return sendPrivateFile(res, env.supportDir, attachment.filename, { cache: 'private, max-age=300' })
 }
