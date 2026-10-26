@@ -1,0 +1,33 @@
+{
+  "name": "@facetech/face-sdk",
+  "version": "0.4.0",
+  "description": "Facetech capture SDK for browsers: camera, challenge timing, FaceScan v1 encoding, /v2 gateway transport. No UI. Needs a secure context with getUserMedia, canvas and crypto.getRandomValues.",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "browser": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist/index.js",
+    "dist/index.js.map",
+    "dist/index.min.js",
+    "dist/index.min.js.map",
+    "dist/types"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs && tsc -p tsconfig.types.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --experimental-strip-types --no-warnings --test \"test/*.test.ts\""
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.10",
+    "typescript": "^5.9.3"
+  }
+}
