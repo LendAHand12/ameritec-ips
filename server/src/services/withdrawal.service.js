@@ -7,6 +7,8 @@ import ApiError from '../utils/ApiError.js'
 import { fromCents } from '../utils/money.js'
 import { verifyTwoFactorCode } from './twoFactor.service.js'
 import { notifyWithdrawalRequested } from './telegram.service.js'
+import { isFresh } from '../face/facePass.js'
+import { openField } from '../utils/atRest.js'
 
 export const BEP20_ADDRESS = /^0x[0-9a-fA-F]{40}$/
 export const minWithdrawalCents = (settings) => Math.round((settings?.withdrawal?.minUsdt ?? env.withdrawal.minUsdt) * 100)
@@ -14,7 +16,7 @@ export const minWithdrawalCents = (settings) => Math.round((settings?.withdrawal
 /** Sensitive actions (saving a wallet, withdrawing) need a fresh authenticator code. */
 export async function assertTwoFactor(userId, code) {
   const user = await User.findById(userId).select('+twoFactor.secret +twoFactor.lastUsedStep')
-  const step = user?.twoFactor?.secret ? verifyTwoFactorCode(user.twoFactor.secret, code, user.twoFactor.lastUsedStep) : null
+  const step = user?.twoFactor?.secret ? verifyTwoFactorCode(openField(user.twoFactor.secret, user._id), code, user.twoFactor.lastUsedStep) : null
   if (step === null) {
     throw new ApiError(400, 'Incorrect or already used code — wait for the next one', { code: 'Incorrect or already used code' }, 'CODE_INVALID')
   }
@@ -24,18 +26,15 @@ export async function assertTwoFactor(userId, code) {
 
 /**
  * Re-authenticates before a sensitive change (saving a wallet, withdrawing, changing the phone). Users with
- * two-factor enabled give a fresh authenticator code; everyone else confirms their password.
+ * two-factor enabled give a fresh authenticator code; everyone else a face check from the last 10 minutes.
  */
-export async function assertSensitiveAuth(userId, { code, password } = {}) {
-  const user = await User.findById(userId).select('+password +twoFactor.secret +twoFactor.lastUsedStep')
+export async function assertSensitiveAuth(req, { code } = {}) {
+  const user = await User.findById(req.user._id).select('+twoFactor.secret +twoFactor.lastUsedStep')
   if (user?.twoFactor?.enabled) {
     if (!code) throw new ApiError(400, 'Enter the 6-digit code', { code: 'Enter the 6-digit code' }, 'CODE_INVALID')
-    return assertTwoFactor(userId, code)
+    return assertTwoFactor(user._id, code)
   }
-  if (!password) throw new ApiError(400, 'Enter your password', { password: 'Enter your password' }, 'PASSWORD_INVALID')
-  if (!user || !(await user.comparePassword(password))) {
-    throw new ApiError(400, 'Incorrect password', { password: 'Incorrect password' }, 'PASSWORD_INVALID')
-  }
+  if (!isFresh(req.faceAt)) throw new ApiError(403, 'Check your face first', undefined, 'FACE_CHECK_REQUIRED')
 }
 
 /** Creates a withdrawal for `user` (a loaded User). The code must already be verified. */
