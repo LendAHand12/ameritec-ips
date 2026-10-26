@@ -8,4 +8,9 @@ server/uploads/*
 server/storage/**/*
 !server/storage/*/
 !server/storage/*/.gitkeep
-package-lock.json
+# Face engine model files, as in facetec's ai-engine/.gitignore
+ai-engine/engine/models/*
+!ai-engine/engine/models/anti_spoof/
+ai-engine/engine/models/anti_spoof/*
+!ai-engine/engine/models/anti_spoof/manifest.json
+!ai-engine/engine/models/anti_spoof/LICENSE
