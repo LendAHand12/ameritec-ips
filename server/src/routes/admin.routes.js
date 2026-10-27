@@ -15,7 +15,6 @@ import { auditStatsQuerySchema, exportAuditLogsQuerySchema, listAuditLogsQuerySc
 import { protectAdmin, requirePermission, requireSuperAdmin } from '../middlewares/auth.js'
 import { validate } from '../middlewares/validate.js'
 import { authLimiter, otpLimiter } from '../middlewares/rateLimit.js'
-import { sealed } from '../face/sealed.js'
 import { certificateUpload, settingsUpload, supportUpload } from '../middlewares/upload.js'
 import { MAX_TICKET_ATTACHMENTS } from '../models/SupportTicket.js'
 import {
@@ -57,8 +56,8 @@ const router = Router()
 router.use(auditTrail)
 
 // Admin authentication (separate from customer auth)
-router.post('/auth/login', act('admin.login'), authLimiter, sealed(), validate(adminLoginSchema), adminAuth.login)
-router.post('/auth/login/2fa', act('admin.login'), otpLimiter, sealed(), validate(adminLoginTwoFactorSchema), adminAuth.loginTwoFactor)
+router.post('/auth/login', act('admin.login'), authLimiter, validate(adminLoginSchema), adminAuth.login)
+router.post('/auth/login/2fa', act('admin.login'), otpLimiter, validate(adminLoginTwoFactorSchema), adminAuth.loginTwoFactor)
 router.post('/auth/logout', act('admin.logout'), adminAuth.logout)
 router.get('/auth/me', protectAdmin, adminAuth.me)
 
@@ -66,9 +65,9 @@ router.get('/auth/me', protectAdmin, adminAuth.me)
 router.use(protectAdmin)
 
 // Two-factor for the signed-in admin's own account
-router.post('/me/2fa/setup', otpLimiter, sealed(), validate(adminSetupTwoFactorSchema), adminAuth.setupTwoFactor)
-router.post('/me/2fa/enable', otpLimiter, sealed(), act('admin.2fa_enable'), validate(adminEnableTwoFactorSchema), adminAuth.enableTwoFactor)
-router.post('/me/2fa/disable', otpLimiter, sealed(), act('admin.2fa_disable'), validate(adminDisableTwoFactorSchema), adminAuth.disableTwoFactor)
+router.post('/me/2fa/setup', otpLimiter, validate(adminSetupTwoFactorSchema), adminAuth.setupTwoFactor)
+router.post('/me/2fa/enable', otpLimiter, act('admin.2fa_enable'), validate(adminEnableTwoFactorSchema), adminAuth.enableTwoFactor)
+router.post('/me/2fa/disable', otpLimiter, act('admin.2fa_disable'), validate(adminDisableTwoFactorSchema), adminAuth.disableTwoFactor)
 
 // Admin accounts & permissions (super admin only)
 router.get('/admins/meta', requireSuperAdmin, adminAdmins.getMeta)
@@ -88,13 +87,13 @@ router.patch('/admins/:id/password', requireSuperAdmin, act('admin.password_rese
 router.get('/overview', requirePermission('overview:view'), validate(overviewQuerySchema, 'query'), adminOverview.getOverview)
 
 // Referral & commission (read-only)
-router.post('/users/:id/balance-adjustment', requirePermission('referrals:manage'), act('wallet.adjust'), sealed(), validate(adjustBalanceSchema), adminReferrals.adjustBalance)
+router.post('/users/:id/balance-adjustment', requirePermission('referrals:manage'), act('wallet.adjust'), validate(adjustBalanceSchema), adminReferrals.adjustBalance)
 router.get('/referrals/summary', requirePermission('referrals:view'), validate(referralSummaryQuerySchema, 'query'), adminReferrals.getSummary)
 router.get('/referrals/commissions/export', requirePermission('referrals:view'), validate(listReferralCommissionsQuerySchema, 'query'), adminReferrals.exportCommissions)
 router.get('/referrals/commissions', requirePermission('referrals:view'), validate(listReferralCommissionsQuerySchema, 'query'), adminReferrals.listCommissions)
 router.get('/referrals/withdrawals', requirePermission('referrals:view'), validate(listWithdrawalsQuerySchema, 'query'), adminReferrals.listWithdrawals)
-router.patch('/referrals/withdrawals/:id/paid', requirePermission('referrals:manage'), act('withdrawal.paid'), sealed(), validate(markWithdrawalPaidSchema), adminReferrals.markWithdrawalPaid)
-router.patch('/referrals/withdrawals/:id/reject', requirePermission('referrals:manage'), act('withdrawal.reject'), sealed(), validate(rejectWithdrawalSchema), adminReferrals.rejectWithdrawal)
+router.patch('/referrals/withdrawals/:id/paid', requirePermission('referrals:manage'), act('withdrawal.paid'), validate(markWithdrawalPaidSchema), adminReferrals.markWithdrawalPaid)
+router.patch('/referrals/withdrawals/:id/reject', requirePermission('referrals:manage'), act('withdrawal.reject'), validate(rejectWithdrawalSchema), adminReferrals.rejectWithdrawal)
 router.get('/referrals/referrers', requirePermission('referrals:view'), validate(listReferrersQuerySchema, 'query'), adminReferrals.listReferrers)
 
 router.get('/users', requirePermission('users:view'), validate(listUsersQuerySchema, 'query'), admin.listUsers)
@@ -103,13 +102,13 @@ router.get('/users/export', requirePermission('users:view'), validate(exportUser
 router.get('/users/:id', requirePermission('users:view'), admin.getUser)
 router.get('/users/:id/network', requirePermission('users:view'), admin.getUserNetwork)
 router.get('/users/:id/identity/:side', requirePermission('users:view'), admin.getIdentityImage)
-router.patch('/users/:id/approve', requirePermission('users:manage'), act('user.approve'), sealed(), admin.approveUser)
-router.patch('/users/:id/reject', requirePermission('users:manage'), act('user.reject'), sealed(), validate(rejectUserSchema), admin.rejectUser)
+router.patch('/users/:id/approve', requirePermission('users:manage'), act('user.approve'), admin.approveUser)
+router.patch('/users/:id/reject', requirePermission('users:manage'), act('user.reject'), validate(rejectUserSchema), admin.rejectUser)
 router.patch('/users/:id/lock', requirePermission('users:manage'), act('user.lock'), validate(lockUserSchema), admin.lockUser)
 router.patch('/users/:id/unlock', requirePermission('users:manage'), act('user.unlock'), admin.unlockUser)
-router.post('/users/:id/manual-order', requirePermission('orders:manage'), act('order.manual'), sealed(), validate(manualOrderSchema), adminUsers.createManualOrder)
-router.patch('/users/:id/face/approve', requirePermission('users:manage'), act('user.face_approve'), sealed(), admin.approveFace)
-router.patch('/users/:id/face/reject', requirePermission('users:manage'), act('user.face_reject'), sealed(), validate(rejectFaceSchema), admin.rejectFace)
+router.post('/users/:id/manual-order', requirePermission('orders:manage'), act('order.manual'), validate(manualOrderSchema), adminUsers.createManualOrder)
+router.patch('/users/:id/face/approve', requirePermission('users:manage'), act('user.face_approve'), admin.approveFace)
+router.patch('/users/:id/face/reject', requirePermission('users:manage'), act('user.face_reject'), validate(rejectFaceSchema), admin.rejectFace)
 router.patch('/users/:id/verify-email', requirePermission('users:manage'), act('user.verify_email'), admin.verifyUserEmail)
 router.patch('/users/:id/referrer', requirePermission('users:manage'), act('user.change_referrer'), validate(changeReferrerSchema), admin.changeReferrer)
 router.delete('/users/:id', requirePermission('users:manage'), act('user.delete'), validate(deleteUserSchema), admin.deleteUser)
@@ -121,9 +120,9 @@ router.get('/orders/export', requirePermission('orders:view'), validate(listAdmi
 router.get('/orders', requirePermission('orders:view'), validate(listAdminOrdersQuerySchema, 'query'), adminTrade.listOrders)
 router.get('/orders/stats', requirePermission('orders:view'), adminTrade.getOrderStats)
 router.get('/orders/:id', requirePermission('orders:view'), adminTrade.getOrder)
-router.patch('/orders/:id/approve', requirePermission('orders:manage'), act('order.approve'), sealed(), adminTrade.approveOrder)
-router.patch('/orders/:id/reject', requirePermission('orders:manage'), act('order.reject'), sealed(), validate(rejectOrderSchema), adminTrade.rejectOrder)
-router.post('/orders/:id/certificate', requirePermission('orders:manage'), act('order.certificate_upload'), sealed({ upload: certificateUpload.single('certificate'), limit: '15mb' }), adminTrade.uploadCertificate)
+router.patch('/orders/:id/approve', requirePermission('orders:manage'), act('order.approve'), adminTrade.approveOrder)
+router.patch('/orders/:id/reject', requirePermission('orders:manage'), act('order.reject'), validate(rejectOrderSchema), adminTrade.rejectOrder)
+router.post('/orders/:id/certificate', requirePermission('orders:manage'), act('order.certificate_upload'), certificateUpload.single('certificate'), adminTrade.uploadCertificate)
 router.get('/orders/:id/certificate', requirePermission('orders:view'), adminTrade.getCertificate)
 
 // Operational parameters (share prices, commission, payment methods)

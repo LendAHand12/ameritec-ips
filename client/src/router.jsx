@@ -8,6 +8,7 @@ import LoginPage from '@/pages/auth/LoginPage'
 import RegisterPage from '@/pages/auth/register/RegisterPage'
 import VerifyEmailPage from '@/pages/auth/VerifyEmailPage'
 import ApplicationStatusPage from '@/pages/auth/ApplicationStatusPage'
+import ForgotPasswordPage from '@/pages/auth/ForgotPasswordPage'
 import DashboardPage from '@/pages/user/DashboardPage'
 // import TradePage from '@/pages/trade/TradePage' // hidden for now
 import OrderPaymentPage from '@/pages/trade/OrderPaymentPage'
@@ -23,6 +24,7 @@ import AdminAuthLayout from '@/layouts/AdminAuthLayout'
 import AdminLayout from '@/layouts/AdminLayout'
 import AdminGuestRoute from '@/components/routes/AdminGuestRoute'
 import AdminPermissionRoute from '@/components/routes/AdminPermissionRoute'
+import KycCallbackPage from '@/pages/user/KycCallbackPage'
 import AdminReferralsPage from '@/pages/admin/AdminReferralsPage'
 import AdminSettingsPage from '@/pages/admin/AdminSettingsPage'
 import AdminProtectedRoute from '@/components/routes/AdminProtectedRoute'
@@ -54,6 +56,7 @@ const router = createBrowserRouter([
               { path: 'verify-email', element: <VerifyEmailPage /> },
               { path: 'application-status', element: <ApplicationStatusPage /> },
               { path: 'account-pending', element: <Navigate to="/application-status" replace /> },
+              { path: 'forgot-password', element: <ForgotPasswordPage /> },
             ],
           },
         ],
@@ -74,6 +77,7 @@ const router = createBrowserRouter([
               { path: 'support', element: <SupportPage /> },
               { path: 'account', element: <AccountPage /> },
               // FaceTec sends the browser back here after the face scan
+              { path: 'user/kyc-callback', element: <KycCallbackPage /> },
             ],
           },
         ],

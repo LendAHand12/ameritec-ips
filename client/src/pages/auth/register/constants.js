@@ -41,4 +41,4 @@ export const DOCUMENT_TYPES = [
 
 export const DOCUMENT_LABEL = Object.fromEntries(DOCUMENT_TYPES.map((d) => [d.value, d.label]))
 
-export const ACCOUNT_FIELDS = ['fullName', 'email', 'phoneCountry', 'phoneNumber', 'referralCode']
+export const ACCOUNT_FIELDS = ['fullName', 'email', 'phoneCountry', 'phoneNumber', 'referralCode', 'password', 'confirmPassword']

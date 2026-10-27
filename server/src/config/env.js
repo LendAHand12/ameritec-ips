@@ -4,8 +4,6 @@ const env = {
   nodeEnv: process.env.NODE_ENV ?? 'development',
   isProd: process.env.NODE_ENV === 'production',
   port: Number(process.env.PORT ?? 5000),
-  // The pki service's folder for this server (server.crt, server.key, callers.crt): mutual TLS. Unset: plain HTTP
-  serverTlsDir: process.env.SERVER_TLS_DIR,
   clientUrl: process.env.CLIENT_URL ?? 'http://localhost:5173',
   appName: process.env.APP_NAME ?? 'Ameritec IPS',
   mongodbUri: process.env.MONGODB_URI,
@@ -28,26 +26,13 @@ const env = {
     // Smallest commission payout a user can request
     minUsdt: Number(process.env.MIN_WITHDRAWAL_USDT ?? 10),
   },
-  // The face check (face/), as facetec's gateway: keys made on first start, the face engine, limits
-  face: {
-    keyDir: process.env.FACE_KEY_DIR ?? 'storage/keys',
-    // The pki service's certificates for this server: ca.crt, client.crt, client.key
-    tlsDir: process.env.FACE_TLS_DIR ?? 'storage/tls',
-    engineUrl: process.env.FACETEC_URL?.replace(/\/+$/, ''),
-    // Only the test stack sets it: the face engine stand-in (facetec-stub) is refused otherwise
-    allowStub: process.env.ALLOW_FACE_STUB === '1',
-    passKey: process.env.FACE_PASS_KEY,
-    matchThreshold: Number(process.env.MATCH_THRESHOLD ?? 0.55),
-    nonceTtlSeconds: Number(process.env.NONCE_TTL_SECONDS ?? 120),
-    maxPayloadBytes: Number(process.env.MAX_PAYLOAD_BYTES ?? 524288),
-    maxInFlight: Number(process.env.MAX_IN_FLIGHT ?? 24),
-    templateTtlDays: Number(process.env.TEMPLATE_TTL_DAYS ?? 90),
-  },
-  // Requests per address per 15 minutes: sign-up and sign-in calls, and the calls that take a code
-  rateLimit: {
-    auth: Number(process.env.AUTH_RATE_LIMIT ?? 30),
-    otp: Number(process.env.OTP_RATE_LIMIT ?? 10),
-    sealed: Number(process.env.SEALED_RATE_LIMIT ?? 300),
+  // Face scan runs on a separate FaceTec host: the browser is sent there and comes back to /user/kyc-callback
+  facetec: {
+    baseUrl: process.env.FACETEC_BASE_URL?.replace(/\/+$/, ''),
+    // Liveness API that serves the scan photo for a transaction (GET /api/liveness/image?tid=…)
+    apiHost: process.env.FACETEC_HOST?.replace(/\/+$/, ''),
+    // false (default): a successful scan still waits for an admin to approve it, then commission is released
+    autoApprove: process.env.FACETEC_AUTO_APPROVE === 'true',
   },
   // Admin alerts (new payments to verify). Leave empty to disable.
   telegram: {
@@ -76,6 +61,5 @@ const env = {
 }
 
 if (!env.jwt.secret) throw new Error('JWT_SECRET is not set')
-if (!/^[0-9a-f]{64}$/i.test(env.face.passKey ?? '')) throw new Error('FACE_PASS_KEY must be 32 bytes as 64 hex characters')
 
 export default env

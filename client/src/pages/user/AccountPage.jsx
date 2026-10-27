@@ -1,11 +1,11 @@
 import { useId, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ArrowDownToLineIcon, ArrowRightIcon, CheckIcon, ScanFaceIcon, LaptopIcon, LayoutGridIcon, MonitorIcon, ShieldCheckIcon, SmartphoneIcon, UserRoundIcon } from 'lucide-react'
+import { ArrowDownToLineIcon, ArrowRightIcon, CheckIcon, KeyRoundIcon, ScanFaceIcon, LaptopIcon, LayoutGridIcon, MonitorIcon, ShieldCheckIcon, SmartphoneIcon, UserRoundIcon } from 'lucide-react'
 import { toast } from 'sonner'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import PageHeader from '@/components/PageHeader'
-import { EditContactDialog } from '@/components/account/AccountDialogs'
+import { ChangePasswordDialog, EditContactDialog } from '@/components/account/AccountDialogs'
 import { DisableTwoFactorDialog, EnableTwoFactorDialog } from '@/components/account/SecurityDialogs'
 import { Panel } from '@/components/dashboard/Panel'
 import { scoreLabel, securityChecks } from '@/components/dashboard/AccountStatusCard'
@@ -13,11 +13,12 @@ import StatusBadge from '@/components/dashboard/StatusBadge'
 import { useAsync } from '@/hooks/useAsync'
 import { useAuth } from '@/hooks/useAuth'
 import { DOCUMENT_TYPE_LABEL, KYC_STATUS } from '@/lib/adminUsers'
-import { formatDateTime24 } from '@/lib/format'
+import { formatDateTime, formatDateTime24 } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { getAccount, getSession, identityImageUrl, signOutOtherSessions, uploadIdentityPhoto } from '@/services/account.service'
+import { faceImageUrl, getAccount, getSession, identityImageUrl, signOutOtherSessions, uploadIdentityPhoto } from '@/services/account.service'
 import { ACCEPTED_IMAGE_TYPES, MAX_IMAGE_SIZE_MB, validateImageFile } from '@/components/auth/DocumentUpload'
 import SelfieSample, { SELFIE_SAMPLE_SRC } from '@/components/auth/SelfieSample'
+import { startFaceScan } from '@/services/kyc.service'
 
 const TABS = [
   { value: 'profile', label: 'Profile', icon: UserRoundIcon },
@@ -121,9 +122,9 @@ function ProfileTab({ account, onEdit }) {
 }
 
 const FACE_STATUS = {
-  none: { label: 'Not saved', tone: 'neutral' },
+  none: { label: 'Not added', tone: 'neutral' },
   pending: { label: 'Under review', tone: 'warning' },
-  approved: { label: 'Saved', tone: 'success' },
+  approved: { label: 'Verified', tone: 'success' },
   rejected: { label: 'Rejected', tone: 'danger' },
 }
 
@@ -238,10 +239,11 @@ function IdentityPhotos({ photos, onChanged }) {
   )
 }
 
-function IdentityTab({ account, onChanged }) {
+function IdentityTab({ account, onAddFace, startingFace, onChanged }) {
   const { identity, profile } = account
   const kyc = KYC_STATUS[profile.status]
   // Hidden if the photo can't be loaded (e.g. the face scan host is unreachable)
+  const [faceImageFailed, setFaceImageFailed] = useState(false)
   return (
     <>
       <SectionHeader title="Identity Verification" description="The identity documents you submitted when you joined." />
@@ -265,24 +267,36 @@ function IdentityTab({ account, onChanged }) {
           </span>
           <div className="min-w-0 flex-1">
             <p className="flex flex-wrap items-center gap-2 text-title font-bold">
-              Your face
+              Face scan
               <StatusBadge tone={FACE_STATUS[identity.face.status].tone} icon={false} className="h-6">
                 {FACE_STATUS[identity.face.status].label}
               </StatusBadge>
             </p>
             <p className="pt-1 text-caption text-muted-foreground">
-              {identity.face.status === 'approved' && `Saved${identity.face.submittedAt ? ` on ${formatDateTime24(identity.face.submittedAt)}` : ''}. You sign in with it; no photo of it is kept.`}
+              {identity.face.status === 'approved' && `Verified${identity.face.reviewedAt ? ` on ${formatDateTime24(identity.face.reviewedAt)}` : ''}.`}
               {identity.face.status === 'pending' && `Submitted ${formatDateTime24(identity.face.submittedAt)} — our team will review it shortly.`}
-              {identity.face.status === 'rejected' && `Not approved${identity.face.rejectionReason ? `: ${identity.face.rejectionReason}` : ''}. Save your face again.`}
-              {identity.face.status === 'none' && 'Not saved yet. Save it to sign in with your face and to withdraw commission.'}
+              {identity.face.status === 'rejected' && `Not approved${identity.face.rejectionReason ? `: ${identity.face.rejectionReason}` : ''}. Please take a new photo.`}
+              {identity.face.status === 'none' && 'Optional for buying shares, but needed to withdraw commission — and the commission your referrer earns from your purchases is held until it’s approved. You’ll be taken to our secure face scan page and brought back here.'}
             </p>
           </div>
           {(identity.face.status === 'none' || identity.face.status === 'rejected') && (
-            <a href={identity.face.status === 'rejected' ? '/app?replace=1&next=/account' : '/app?next=/account'} className={buttonVariants({ className: 'font-semibold' })}>
-              Save my face
-            </a>
+            <Button className="font-semibold" onClick={onAddFace} disabled={startingFace}>
+              {startingFace && <Spinner />}
+              {identity.face.status === 'rejected' ? 'Try again' : 'Add face scan'}
+            </Button>
           )}
         </div>
+        {identity.face.hasImage && !faceImageFailed && (
+          <figure className="mt-4 w-full max-w-[240px] space-y-1">
+            <img
+              src={faceImageUrl()}
+              alt="Your face scan"
+              className="aspect-[3/2] w-full rounded-lg border bg-muted object-contain"
+              onError={() => setFaceImageFailed(true)}
+            />
+            {identity.face.submittedAt && <figcaption className="text-caption text-muted-foreground">Registered {formatDateTime(identity.face.submittedAt)}</figcaption>}
+          </figure>
+        )}
       </div>
       <div className="mt-[18.75px] flex items-start gap-3 rounded-lg bg-muted p-4">
         <ShieldCheckIcon className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
@@ -309,12 +323,22 @@ function SecurityRow({ icon, title, text, action, badge }) {
   )
 }
 
-function SecurityTab({ account, onToggleTwoFactor }) {
+function SecurityTab({ account, onChangePassword, onToggleTwoFactor }) {
   const { security, profile } = account
   return (
     <>
       <SectionHeader title="Security" description="Protect your account and your commission wallet." />
       <div>
+        <SecurityRow
+          icon={KeyRoundIcon}
+          title="Password"
+          text={security.passwordChangedAt ? `Last changed ${formatDateTime24(security.passwordChangedAt)}` : 'Use a strong password you don’t use anywhere else.'}
+          action={
+            <Button variant="outline" className="bg-card font-semibold" onClick={onChangePassword}>
+              Change password
+            </Button>
+          }
+        />
         <SecurityRow
           icon={SmartphoneIcon}
           title="Two-factor authentication"
@@ -430,13 +454,25 @@ export default function AccountPage() {
   const tab = TABS.some((t) => t.value === searchParams.get('tab')) ? searchParams.get('tab') : 'profile'
   const [reloadKey, setReloadKey] = useState(0)
   const { data: account, error } = useAsync(getAccount, [reloadKey])
-  const [dialog, setDialog] = useState(null) // 'contact' | 'twofa'
+  const [dialog, setDialog] = useState(null) // 'contact' | 'password' | 'twofa'
+  const [startingFace, setStartingFace] = useState(false)
 
   const checks = securityChecks(user)
   const score = scoreLabel(checks.filter((c) => c.ok).length / checks.length)
   const reload = () => {
     setDialog(null)
     setReloadKey((k) => k + 1)
+  }
+  // Hands the browser to the FaceTec page; it returns to /user/kyc-callback when the scan is done
+  const beginFaceScan = async () => {
+    setStartingFace(true)
+    try {
+      const { url } = await startFaceScan()
+      window.location.assign(url)
+    } catch (err) {
+      toast.error(err.message)
+      setStartingFace(false)
+    }
   }
   // Two-factor changes how sensitive actions ask for confirmation everywhere, so refresh the signed-in user too
   const reloadAfterTwoFactor = async () => {
@@ -500,8 +536,8 @@ export default function AccountPage() {
 
           <Panel className="p-[25px]">
             {tab === 'profile' && <ProfileTab account={account} onEdit={() => setDialog('contact')} />}
-            {tab === 'identity' && <IdentityTab account={account} onChanged={reload} />}
-            {tab === 'security' && <SecurityTab account={account} onToggleTwoFactor={() => setDialog('twofa')} />}
+            {tab === 'identity' && <IdentityTab account={account} onAddFace={beginFaceScan} startingFace={startingFace} onChanged={reload} />}
+            {tab === 'security' && <SecurityTab account={account} onChangePassword={() => setDialog('password')} onToggleTwoFactor={() => setDialog('twofa')} />}
             {tab === 'sessions' && <SessionsTab />}
           </Panel>
         </div>
@@ -513,6 +549,7 @@ export default function AccountPage() {
       ) : (
         <EnableTwoFactorDialog key={`e2-${dialog === 'twofa'}`} open={dialog === 'twofa'} onClose={() => setDialog(null)} onEnabled={reloadAfterTwoFactor} />
       )}
+      <ChangePasswordDialog key={`p-${dialog === 'password'}`} open={dialog === 'password'} onClose={() => setDialog(null)} onChanged={reload} />
     </>
   )
 }

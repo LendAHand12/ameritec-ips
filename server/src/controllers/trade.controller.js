@@ -4,7 +4,6 @@ import Order, { ORDER_STATUS } from '../models/Order.js'
 import { getSettings } from '../models/Setting.js'
 import { getBalanceCents, getPendingCents } from '../models/WalletTransaction.js'
 import ApiError from '../utils/ApiError.js'
-import { sendPrivateFile } from '../utils/atRest.js'
 import { fromCents } from '../utils/money.js'
 import { withLineBreaks } from '../utils/text.js'
 import { roundShares } from '../utils/shares.js'
@@ -239,15 +238,18 @@ export async function cancelOrder(req, res) {
 export async function downloadCertificate(req, res) {
   const order = await findMyOrder(req)
   if (!order.certificate?.filename) throw new ApiError(404, 'Certificate not available yet')
+  const file = path.resolve(env.certificates.dir, path.basename(order.certificate.filename))
   // ?inline=1 lets the order page show the certificate in place instead of downloading it
-  if (req.query.inline) return sendPrivateFile(res, env.certificates.dir, order.certificate.filename, { cache: 'private, max-age=300' })
-  await sendPrivateFile(res, env.certificates.dir, order.certificate.filename, {
-    downloadAs: `${order.orderCode}-certificate${path.extname(order.certificate.filename)}`,
-  })
+  if (req.query.inline) {
+    res.set('Cache-Control', 'private, max-age=300')
+    return res.sendFile(file)
+  }
+  res.download(file, `${order.orderCode}-certificate${path.extname(order.certificate.filename)}`)
 }
 
 export async function getZelleQr(req, res) {
   const { payment } = await getSettings()
   if (!payment.zelle.enabled || !payment.zelle.qrImage || !canUseZelle(req.user)) throw new ApiError(404, 'Not found')
-  await sendPrivateFile(res, env.settingsDir, payment.zelle.qrImage, { cache: 'private, max-age=300' })
+  res.set('Cache-Control', 'private, max-age=300')
+  res.sendFile(path.basename(payment.zelle.qrImage), { root: path.resolve(env.settingsDir) })
 }

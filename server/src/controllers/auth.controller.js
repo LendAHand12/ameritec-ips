@@ -1,15 +1,18 @@
 import jwt from 'jsonwebtoken'
+import bcrypt from 'bcryptjs'
 import env from '../config/env.js'
 import User, { ACCOUNT_STATUS, FACE_STATUS, USER_STATUS } from '../models/User.js'
 import ApiError from '../utils/ApiError.js'
 import { normalizePhone } from '../utils/normalize.js'
 import { applicationSummary, nextApplicationId } from '../utils/applicationId.js'
 import { TOKEN_PURPOSE, signToken, verifyToken } from '../utils/tokens.js'
-import { LOGIN_2FA_COOKIE, SESSION_COOKIE } from '../middlewares/auth.js'
+import { SESSION_COOKIE } from '../middlewares/auth.js'
 import { generateTwoFactorSecret, verifyTwoFactorCode } from '../services/twoFactor.service.js'
 import { confirmVerificationCode, issueVerificationCode } from '../services/emailVerification.service.js'
-import { hasFace } from '../face/routes.js'
-import { openField, sealField } from '../utils/atRest.js'
+import { RESEND_COOLDOWN_SECONDS, issuePasswordResetCode, resetPasswordWithCode } from '../services/passwordReset.service.js'
+
+// Compared against when the account doesn't exist so response time doesn't reveal it
+const DUMMY_HASH = bcrypt.hashSync('dummy-password', 12)
 
 /** Checks phone validity, email/phone uniqueness and the referral code. Throws with per-field details. */
 async function assertAccountInfoAvailable({ email, phoneCountry, phoneNumber, referralCode }) {
@@ -40,11 +43,9 @@ const REMEMBER_ME_EXPIRES_IN = '30d'
 /**
  * "Remember me" → persistent cookie for 30 days.
  * Otherwise a browser-session cookie (cleared when the browser closes), token still capped by JWT_EXPIRES_IN.
- * face: the face check this session was opened with ({ at, id } of its face pass).
  */
-export function setSessionCookie(res, user, { remember = false, face } = {}) {
-  const claims = { sub: user.id, ...(face && { fa: face.at, fid: face.id }) }
-  const token = signToken(TOKEN_PURPOSE.SESSION, claims, remember ? REMEMBER_ME_EXPIRES_IN : env.jwt.expiresIn)
+function startSession(res, user, { remember = false } = {}) {
+  const token = signToken(TOKEN_PURPOSE.SESSION, { sub: user.id }, remember ? REMEMBER_ME_EXPIRES_IN : env.jwt.expiresIn)
   const { exp } = jwt.decode(token)
   res.cookie(SESSION_COOKIE, token, {
     httpOnly: true,
@@ -52,30 +53,8 @@ export function setSessionCookie(res, user, { remember = false, face } = {}) {
     sameSite: 'lax',
     ...(remember && { maxAge: exp * 1000 - Date.now() }),
   })
-}
-
-function startSession(res, user, options) {
-  setSessionCookie(res, user, options)
   res.json({ user })
 }
-
-/**
- * A sign-in's face step: a 10-minute cookie that only the face page's calls accept (face/routes.js),
- * then the face page (/app). FACE_PENDING verifies a saved face; FACE_ENROL may save the first one.
- */
-function startFaceStep(res, user, purpose, remember = false) {
-  res.cookie(SESSION_COOKIE, signToken(purpose, { sub: user.id, remember }, '10m'), {
-    httpOnly: true,
-    secure: env.isProd,
-    sameSite: 'lax',
-  })
-  res.json({ redirect: '/app' })
-}
-
-const accountQuery = (body) =>
-  body.method === 'email'
-    ? { email: body.email, deletedAt: null }
-    : { phone: normalizePhone(body.phoneNumber, body.phoneCountry) ?? '__invalid__', deletedAt: null }
 
 // ---- Registration ----
 
@@ -138,6 +117,7 @@ export async function register(req, res) {
     email: data.email,
     phone,
     phoneCountry: data.phoneCountry,
+    password: data.password,
     referredBy: referrer?._id ?? null,
     identity: {
       documentType: data.documentType,
@@ -146,15 +126,14 @@ export async function register(req, res) {
       supportingImage: supporting?.filename,
     },
     twoFactor: twoFactor ? { enabled: true, secret: twoFactor.secret } : { enabled: false },
-    // The face is saved on the face page right after the email code
+    // The face scan is done after sign-in (Account & Security), on the FaceTec host
     face: { status: FACE_STATUS.NONE },
-    // Accounts work as soon as the email is verified and the face is saved
+    // Accounts work as soon as the email is verified; only the face scan is reviewed by an admin
     status: USER_STATUS.APPROVED,
     termsAcceptedAt: new Date(),
     applicationId: await nextApplicationId(),
   })
 
-  if (twoFactor) user.twoFactor.secret = sealField(twoFactor.secret, user._id)
   await user.save()
 
   let emailSent = true
@@ -177,9 +156,9 @@ export async function verifyEmail(req, res) {
   if (user.emailVerified) throw new ApiError(400, 'Email is already verified', undefined, 'ALREADY_VERIFIED')
 
   await confirmVerificationCode(user, code)
+  // Signed in straight away so the face scan can be offered (or skipped) right after registration
   if (user.status === USER_STATUS.REJECTED || user.accountStatus === ACCOUNT_STATUS.LOCKED || user.deletedAt) return res.json(await applicationSummary(user))
-  // Straight on to the face page to save the face, which signs the person in
-  startFaceStep(res, user, TOKEN_PURPOSE.FACE_ENROL)
+  startSession(res, user)
 }
 
 export async function resendVerification(req, res) {
@@ -192,45 +171,59 @@ export async function resendVerification(req, res) {
   res.json(result)
 }
 
-// ---- Login: email or phone, then the face check (no password) ----
+// ---- Password reset ----
 
-/**
- * An account with a saved face goes to the face page to verify it. No account, or no saved face yet:
- * an email code first, and the reply is the same either way. The account's state (locked, rejected)
- * is told only after the face check (face/session.js).
- */
+export async function forgotPassword(req, res) {
+  const user = await User.findOne({ email: req.body.email, deletedAt: null }).select('+passwordReset')
+  await issuePasswordResetCode(user)
+  // Same answer whether or not the account exists
+  res.json({ resendAfter: RESEND_COOLDOWN_SECONDS })
+}
+
+export async function resetPassword(req, res) {
+  const { email, code, password } = req.body
+  const user = await User.findOne({ email, deletedAt: null }).select('+passwordReset +password')
+  await resetPasswordWithCode(user, code, password)
+  res.json({ message: 'Password updated' })
+}
+
+// ---- Login ----
+
 export async function login(req, res) {
-  const user = await User.findOne(accountQuery(req.body)).select('+emailVerification')
-  if (user && (await hasFace(user.id))) return startFaceStep(res, user, TOKEN_PURPOSE.FACE_PENDING, req.body.remember)
-  if (user) {
-    await issueVerificationCode(user).catch((err) => console.warn(`Login code not sent: ${err.code ?? err.message}`))
+  const { method, password, remember } = req.body
+  const query =
+    method === 'email'
+      ? { email: req.body.email }
+      : { phone: normalizePhone(req.body.phoneNumber, req.body.phoneCountry) ?? '__invalid__' }
+
+  const user = await User.findOne(query).select('+password')
+  const passwordOk = user ? await user.comparePassword(password) : await bcrypt.compare(password, DUMMY_HASH).then(() => false)
+  if (!user || !passwordOk) {
+    throw new ApiError(401, 'Incorrect email/phone number or password', undefined, 'INVALID_CREDENTIALS')
   }
-  res.json({ requiresEmailCode: true })
-}
 
-/** The email code for an account with no saved face yet: then the face page saves one. */
-export async function loginEmailCode(req, res) {
-  const user = await User.findOne(accountQuery(req.body)).select('+emailVerification')
-  if (!user) throw new ApiError(400, 'Incorrect code', { code: 'Incorrect code' }, 'CODE_INVALID')
-  await confirmVerificationCode(user, req.body.code)
-  startFaceStep(res, user, TOKEN_PURPOSE.FACE_ENROL, req.body.remember)
-}
-
-/** Whether this browser is at the 2FA step of a sign-in (after its face check). */
-export function loginState(req, res) {
-  let twoFactor = true
-  try {
-    verifyToken(req.cookies?.[LOGIN_2FA_COOKIE] ?? '', TOKEN_PURPOSE.LOGIN_2FA)
-  } catch {
-    twoFactor = false
+  if (user.accountStatus === ACCOUNT_STATUS.LOCKED) {
+    throw new ApiError(403, 'Your account has been locked. Please contact support.', undefined, 'ACCOUNT_LOCKED')
   }
-  res.json({ twoFactor })
+  if (!user.emailVerified) {
+    throw new ApiError(403, 'Please verify your email address', { email: user.email }, 'EMAIL_NOT_VERIFIED')
+  }
+  // Password was correct, so it's safe to tell the applicant where their application stands
+  if (user.status === USER_STATUS.REJECTED) {
+    throw new ApiError(403, 'Your account application was not approved', await applicationSummary(user), 'ACCOUNT_REJECTED')
+  }
+
+  if (user.twoFactor?.enabled) {
+    const loginToken = signToken(TOKEN_PURPOSE.LOGIN_2FA, { sub: user.id, remember }, '5m')
+    return res.json({ requiresTwoFactor: true, loginToken })
+  }
+
+  startSession(res, user, { remember })
 }
 
-/** The authenticator code, after the face check: the face pass set the 2FA step cookie. */
 export async function loginTwoFactor(req, res) {
-  const { code } = req.body
-  const { sub, remember, fa, fid } = verifyToken(req.cookies?.[LOGIN_2FA_COOKIE] ?? '', TOKEN_PURPOSE.LOGIN_2FA, {
+  const { loginToken, code } = req.body
+  const { sub, remember } = verifyToken(loginToken, TOKEN_PURPOSE.LOGIN_2FA, {
     code: 'LOGIN_EXPIRED',
     message: 'Login session expired, please sign in again',
   })
@@ -240,19 +233,17 @@ export async function loginTwoFactor(req, res) {
     throw new ApiError(401, 'Login session expired, please sign in again', undefined, 'LOGIN_EXPIRED')
   }
 
-  const step = verifyTwoFactorCode(openField(user.twoFactor.secret, user._id), code, user.twoFactor.lastUsedStep)
+  const step = verifyTwoFactorCode(user.twoFactor.secret, code, user.twoFactor.lastUsedStep)
   if (step === null) throw new ApiError(400, 'Incorrect code', { code: 'Incorrect code' }, 'CODE_INVALID')
 
   user.twoFactor.lastUsedStep = step
   await user.save()
 
-  res.clearCookie(LOGIN_2FA_COOKIE)
-  startSession(res, user, { remember, face: { at: fa, id: fid } })
+  startSession(res, user, { remember })
 }
 
 export function logout(req, res) {
   res.clearCookie(SESSION_COOKIE)
-  res.clearCookie(LOGIN_2FA_COOKIE)
   res.json({ message: 'Logged out' })
 }
 

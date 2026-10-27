@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { ArrowRightIcon, KeyRoundIcon, MailIcon, ShieldCheckIcon } from 'lucide-react'
+import { ArrowRightIcon, KeyRoundIcon, ShieldCheckIcon } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -12,6 +12,7 @@ import { Spinner } from '@/components/ui/spinner'
 import AuthCard from '@/components/auth/AuthCard'
 import FormField from '@/components/auth/FormField'
 import OtpInput from '@/components/auth/OtpInput'
+import PasswordInput from '@/components/auth/PasswordInput'
 import { useAuth } from '@/hooks/useAuth'
 import { applyFieldErrors } from '@/lib/api'
 import { guessDefaultCountry } from '@/lib/countries'
@@ -19,8 +20,7 @@ import { normalizeEmail } from '@/lib/normalize'
 import { loginSchema } from '@/lib/schemas'
 import * as authService from '@/services/auth.service'
 
-/** A 6-digit code step: the emailed code, or the authenticator code after the face check. */
-function CodeStep({ icon, title, description, submitLabel, onSubmit, onBack }) {
+function TwoFactorStep({ loginToken, onSuccess, onBack }) {
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -30,7 +30,8 @@ function CodeStep({ icon, title, description, submitLabel, onSubmit, onBack }) {
     setSubmitting(true)
     setError('')
     try {
-      await onSubmit(value)
+      const { user } = await authService.loginTwoFactor(loginToken, value)
+      onSuccess(user)
     } catch (err) {
       if (err.code === 'LOGIN_EXPIRED') return onBack(err.message)
       setError(err.message)
@@ -40,7 +41,11 @@ function CodeStep({ icon, title, description, submitLabel, onSubmit, onBack }) {
   }
 
   return (
-    <AuthCard icon={icon} title={title} description={description}>
+    <AuthCard
+      icon={KeyRoundIcon}
+      title="Two-factor authentication"
+      description="Enter the 6-digit code from your Google Authenticator app."
+    >
       <div className="flex flex-col items-center gap-3">
         <OtpInput
           value={code}
@@ -56,7 +61,7 @@ function CodeStep({ icon, title, description, submitLabel, onSubmit, onBack }) {
       </div>
       <div className="grid gap-[11.25px] pt-[25px] sm:grid-cols-[2fr_3fr]">
         <Button size="xl" className="w-full sm:order-last" onClick={() => submit()} disabled={submitting || code.length !== 6}>
-          {submitLabel}
+          Verify
           {submitting ? <Spinner className="size-5" /> : <ArrowRightIcon />}
         </Button>
         <Button variant="outline" size="xl" className="w-full bg-card" onClick={() => onBack()} disabled={submitting}>
@@ -95,17 +100,11 @@ function IdentifierInput({ onChange, onBlur, ...props }) {
   )
 }
 
-/**
- * Sign in: email or phone number, then the face check on the face page (/app), which signs the
- * person in. An account with no saved face yet confirms an emailed code first. With two-factor on,
- * the face page sends the person back here for the authenticator code.
- */
 export default function LoginPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const { setUser } = useAuth()
-  const [step, setStep] = useState('identify') // 'identify' → 'code' (no saved face yet) | '2fa' (back from the face page)
-  const [identity, setIdentity] = useState(null)
+  const [loginToken, setLoginToken] = useState(null)
   const [alert, setAlert] = useState(null)
 
   const {
@@ -116,26 +115,12 @@ export default function LoginPage() {
     formState: { errors, isSubmitting },
   } = useForm({
     resolver: zodResolver(loginSchema),
-    defaultValues: { identifier: '', remember: false, defaultCountry: guessDefaultCountry() },
+    defaultValues: { identifier: '', password: '', remember: false, defaultCountry: guessDefaultCountry() },
   })
-
-  useEffect(() => {
-    authService
-      .loginState()
-      .then((s) => s.twoFactor && setStep('2fa'))
-      .catch(() => {})
-  }, [])
-
-  // The face page is a page of its own, outside this app
-  const toFacePage = (res) => window.location.assign(res.redirect)
-
-  const backToStart = (message) => {
-    setStep('identify')
-    if (message) setAlert({ title: 'Sign in again', description: message })
-  }
 
   const finishLogin = (user) => {
     setUser(user)
+    // Keep the query string: the face scan callback carries its result there
     const from = location.state?.from
     navigate(from ? `${from.pathname}${from.search ?? ''}` : '/dashboard', { replace: true })
   }
@@ -144,40 +129,42 @@ export default function LoginPage() {
     setAlert(null)
     try {
       const res = await authService.login(payload)
-      if (res.redirect) return toFacePage(res)
-      setIdentity(payload)
-      setStep('code')
+      if (res.requiresTwoFactor) setLoginToken(res.loginToken)
+      else finishLogin(res.user)
     } catch (err) {
-      // Server field names → the single identifier field
-      const details = err.details && { identifier: err.details.email ?? err.details.phoneNumber }
-      if (!applyFieldErrors({ details }, setError, ['identifier'])) {
-        setAlert({ title: 'Sign in failed', description: err.message })
+      switch (err.code) {
+        case 'EMAIL_NOT_VERIFIED':
+          return navigate(`/verify-email?email=${encodeURIComponent(err.details.email)}&resend=1`)
+        case 'ACCOUNT_PENDING':
+        case 'ACCOUNT_REJECTED':
+          return navigate('/application-status', { state: err.details })
+        default: {
+          // Server field names → the single identifier field
+          const details = err.details && {
+            identifier: err.details.email ?? err.details.phoneNumber,
+            password: err.details.password,
+          }
+          if (!applyFieldErrors({ details }, setError, ['identifier', 'password'])) {
+            setAlert({ title: 'Sign in failed', description: err.message })
+          }
+        }
       }
     }
   }
 
   return (
     <div className="flex w-full max-w-[550px] flex-1 flex-col justify-center py-[37.5px]">
-      {step === '2fa' ? (
-        <CodeStep
-          icon={KeyRoundIcon}
-          title="Two-factor authentication"
-          description="Your face is checked. Enter the 6-digit code from your Google Authenticator app."
-          submitLabel="Verify"
-          onSubmit={async (code) => finishLogin((await authService.loginTwoFactor(code)).user)}
-          onBack={backToStart}
-        />
-      ) : step === 'code' ? (
-        <CodeStep
-          icon={MailIcon}
-          title="Check your email"
-          description="If this account exists, we sent it a 6-digit code. Enter it, then save your face to sign in."
-          submitLabel="Continue"
-          onSubmit={async (code) => toFacePage(await authService.loginEmailCode({ ...identity, code }))}
-          onBack={backToStart}
+      {loginToken ? (
+        <TwoFactorStep
+          loginToken={loginToken}
+          onSuccess={finishLogin}
+          onBack={(message) => {
+            setLoginToken(null)
+            if (message) setAlert({ title: 'Sign in again', description: message })
+          }}
         />
       ) : (
-        <AuthCard icon={ShieldCheckIcon} title="Welcome back" description="Sign in to your Ameritec IPS account with your face.">
+        <AuthCard icon={ShieldCheckIcon} title="Welcome back" description="Sign in to your Ameritec IPS account.">
           <form onSubmit={handleSubmit(onSubmit)} noValidate>
             {alert && (
               <Alert variant="destructive" className="mb-[17.5px]">
@@ -186,34 +173,53 @@ export default function LoginPage() {
               </Alert>
             )}
 
-            <FormField id="identifier" label="Email or Phone Number" labelSize="caption" required error={errors.identifier}>
-              <IdentifierInput
-                id="identifier"
-                size="lg"
-                className="h-[57.5px]"
-                placeholder="Email address or phone number"
-                aria-invalid={!!errors.identifier}
-                {...register('identifier')}
-              />
-            </FormField>
+            <div className="flex flex-col gap-[17.5px]">
+              <FormField id="identifier" label="Email or Phone Number" labelSize="caption" required error={errors.identifier}>
+                <IdentifierInput
+                  id="identifier"
+                  size="lg"
+                  className="h-[57.5px]"
+                  placeholder="Email address or phone number"
+                  aria-invalid={!!errors.identifier}
+                  {...register('identifier')}
+                />
+              </FormField>
 
-            <label className="flex cursor-pointer items-center gap-2.5 pt-[16.25px] text-caption text-muted-foreground">
-              <Controller
-                name="remember"
-                control={control}
-                render={({ field }) => (
-                  <Checkbox
-                    className="size-[21.25px] rounded-[5px] [&_svg]:size-4!"
-                    checked={field.value}
-                    onCheckedChange={(checked) => field.onChange(checked === true)}
-                  />
-                )}
-              />
-              Remember me
-            </label>
+              <FormField id="password" label="Password" labelSize="caption" required error={errors.password}>
+                <PasswordInput
+                  id="password"
+                  size="lg"
+                  className="data-[size=lg]:h-[57.5px]"
+                  autoComplete="current-password"
+                  placeholder="Enter your password"
+                  aria-invalid={!!errors.password}
+                  {...register('password')}
+                />
+              </FormField>
+            </div>
+
+            <div className="flex items-center justify-between gap-4 pt-[16.25px]">
+              <label className="flex cursor-pointer items-center gap-2.5 text-caption text-muted-foreground">
+                <Controller
+                  name="remember"
+                  control={control}
+                  render={({ field }) => (
+                    <Checkbox
+                      className="size-[21.25px] rounded-[5px] [&_svg]:size-4!"
+                      checked={field.value}
+                      onCheckedChange={(checked) => field.onChange(checked === true)}
+                    />
+                  )}
+                />
+                Remember me
+              </label>
+              <Link to="/forgot-password" className="text-caption font-semibold text-primary hover:underline">
+                Forgot password?
+              </Link>
+            </div>
 
             <Button type="submit" size="xl" className="mt-[22.5px] w-full" disabled={isSubmitting}>
-              Continue to face check
+              Sign In
               {isSubmitting ? <Spinner className="size-5" /> : <ArrowRightIcon />}
             </Button>
 

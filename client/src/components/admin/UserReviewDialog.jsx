@@ -27,7 +27,7 @@ function Row({ label, children }) {
 
 function DocImage({ userId, side, label }) {
   const url = adminService.identityImageUrl(userId, side)
-  // Hide the tile if the image is missing
+  // Hide the tile if the image is missing (e.g. the FaceTec host has no photo for that scan)
   const [failedUrl, setFailedUrl] = useState(null)
   if (failedUrl === url) return null
   return (
@@ -378,30 +378,39 @@ export default function UserReviewDialog({ userId, onClose, onChanged }) {
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/50 px-3.5 py-2.5">
                   <h3 className="flex items-center gap-2 text-sm font-semibold">
                     <ScanFaceIcon className="size-4" />
-                    Face
+                    Face scan
                   </h3>
                   <StatusBadge
                     tone={{ pending: 'warning', approved: 'success', rejected: 'danger' }[user.face.status]}
                     icon={false}
                     className="h-6"
                   >
-                    {{ pending: 'Awaiting review', approved: 'Saved', rejected: 'Rejected' }[user.face.status]}
+                    {{ pending: 'Awaiting review', approved: 'Approved', rejected: 'Rejected' }[user.face.status]}
                   </StatusBadge>
                 </div>
                 <div className="grid gap-4 p-3.5 sm:grid-cols-[180px_1fr]">
-                  {/* Only a signed, encrypted template is kept: there is no face photo to show */}
-                  <div className="flex aspect-[3/2] items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                    <ScanFaceIcon className="size-8" />
-                  </div>
+                  {user.face.hasImage || user.faceTecTid ? (
+                    <DocImage userId={user._id} side="face" label="Face scan" />
+                  ) : (
+                    <div className="flex aspect-[3/2] items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                      <ScanFaceIcon className="size-8" />
+                    </div>
+                  )}
                   <div className="space-y-3 text-sm">
                     <div className="space-y-1">
                       <p>
-                        <span className="text-muted-foreground">Face saved: </span>
+                        <span className="text-muted-foreground">Face registered: </span>
                         <span className="font-semibold">{user.face.submittedAt ? formatDateTime(user.face.submittedAt) : '—'}</span>
                       </p>
+                      {user.ageEstimate != null && (
+                        <p>
+                          <span className="text-muted-foreground">Estimated age: </span>
+                          <span className="font-semibold">{Math.round(user.ageEstimate)}</span>
+                        </p>
+                      )}
                       {user.face.status === 'approved' && <p className="text-muted-foreground">Approved{user.face.reviewedAt ? ` on ${formatDateTime24(user.face.reviewedAt)}` : ''}.</p>}
                       {user.face.status === 'rejected' && (
-                        <p className="text-muted-foreground">Rejected${user.face.rejectionReason ? `: ${user.face.rejectionReason}` : ''}. The user can save their face again.</p>
+                        <p className="text-muted-foreground">Rejected{user.face.rejectionReason ? `: ${user.face.rejectionReason}` : ''}. The user can scan again.</p>
                       )}
                     </div>
                     {canManage && !deleted && user.face.status === 'pending' && (

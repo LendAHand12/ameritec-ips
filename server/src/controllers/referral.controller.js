@@ -269,7 +269,7 @@ export async function getWallet(req, res) {
 
 /** Saves where withdrawals are paid. Needs a fresh authenticator code. */
 export async function setWallet(req, res) {
-  await assertSensitiveAuth(req, req.body)
+  await assertSensitiveAuth(req.user._id, req.body)
   const user = await User.findById(req.user._id)
   user.withdrawalWallet = { address: req.body.address, updatedAt: new Date() }
   await user.save()
@@ -277,7 +277,7 @@ export async function setWallet(req, res) {
 }
 
 export async function createWithdrawal(req, res) {
-  await assertSensitiveAuth(req, req.body)
+  await assertSensitiveAuth(req.user._id, req.body)
   const user = await User.findById(req.user._id)
   const withdrawal = await requestWithdrawal(user, toCents(req.body.amount))
   res.status(201).json({ withdrawal: toWithdrawalDto(withdrawal) })

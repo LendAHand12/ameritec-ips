@@ -7,7 +7,6 @@ import { TOKEN_PURPOSE, signToken, verifyToken } from '../utils/tokens.js'
 import { ADMIN_SESSION_COOKIE } from '../middlewares/auth.js'
 import { describeAudit } from '../services/audit.service.js'
 import { generateTwoFactorSecret, verifyTwoFactorCode } from '../services/twoFactor.service.js'
-import { openField, sealField } from '../utils/atRest.js'
 
 // Compared against when the account doesn't exist so response time doesn't reveal it
 const DUMMY_HASH = bcrypt.hashSync('dummy-password', 12)
@@ -58,7 +57,7 @@ export async function loginTwoFactor(req, res) {
   const { sub } = verifyToken(req.body.loginToken, TOKEN_PURPOSE.ADMIN_LOGIN_2FA, { code: 'LOGIN_EXPIRED', message: 'Login session expired, please sign in again' })
   const admin = await Admin.findById(sub).select('+twoFactor.secret +twoFactor.lastUsedStep')
   if (!admin?.isActive || !admin.twoFactor?.enabled) throw new ApiError(401, 'Login session expired, please sign in again', undefined, 'LOGIN_EXPIRED')
-  const step = verifyTwoFactorCode(openField(admin.twoFactor.secret, admin._id), req.body.code, admin.twoFactor.lastUsedStep)
+  const step = verifyTwoFactorCode(admin.twoFactor.secret, req.body.code, admin.twoFactor.lastUsedStep)
   if (step === null) {
     describeAudit(req, { action: 'admin.login_failed', actor: admin, actorEmail: admin.email, description: 'Wrong two-factor code' })
     throw new ApiError(400, 'Incorrect code', { code: 'Incorrect code' }, 'CODE_INVALID')
@@ -106,7 +105,7 @@ export async function enableTwoFactor(req, res) {
   const step = verifyTwoFactorCode(secret, req.body.code)
   if (step === null) throw new ApiError(400, 'Incorrect code', { code: 'Incorrect code' }, 'CODE_INVALID')
   const admin = await Admin.findById(req.admin._id)
-  admin.twoFactor = { enabled: true, secret: sealField(secret, admin._id), lastUsedStep: step }
+  admin.twoFactor = { enabled: true, secret, lastUsedStep: step }
   await admin.save()
   describeAudit(req, { record: { type: 'admin', id: admin.id, ref: admin.email } })
   res.json({ admin })
@@ -117,7 +116,7 @@ export async function disableTwoFactor(req, res) {
   const admin = await Admin.findById(req.admin._id).select('+password +twoFactor.secret +twoFactor.lastUsedStep')
   if (!admin.twoFactor?.enabled) throw new ApiError(409, 'Two-factor authentication is already off')
   if (!(await admin.comparePassword(req.body.password))) throw wrongPassword()
-  const step = verifyTwoFactorCode(openField(admin.twoFactor.secret, admin._id), req.body.code, admin.twoFactor.lastUsedStep)
+  const step = verifyTwoFactorCode(admin.twoFactor.secret, req.body.code, admin.twoFactor.lastUsedStep)
   if (step === null) throw new ApiError(400, 'Incorrect or already used code', { code: 'Incorrect or already used code' }, 'CODE_INVALID')
   admin.twoFactor = { enabled: false }
   await admin.save()

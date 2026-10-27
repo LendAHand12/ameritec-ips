@@ -4,8 +4,7 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 
 export default [
-  // The face page and its scripts are facetec's, kept as they are there; sdk, crypto and vendor are built or fetched bundles
-  { ignores: ['dist', 'public/verify', 'public/shared', 'public/sdk', 'public/crypto', 'public/vendor'] },
+  { ignores: ['dist'] },
   {
     files: ['**/*.{js,jsx}'],
     languageOptions: {
