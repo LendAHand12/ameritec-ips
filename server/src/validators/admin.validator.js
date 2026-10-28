@@ -5,6 +5,9 @@ import { ACCOUNT_STATUS, USER_STATUS } from '../models/User.js'
 
 const withinDays = z.coerce.number().int().min(1).max(3650).optional()
 
+/** Optional From/To date (YYYY-MM-DD) the Excel exports can be limited to. */
+export const exportDates = { from: z.iso.date().optional(), to: z.iso.date().optional() }
+
 export const userFiltersSchema = z.object({
   q: z.string().trim().max(100).optional(),
   kycStatus: z.enum(Object.values(USER_STATUS)).optional(),
@@ -22,6 +25,7 @@ export const listUsersQuerySchema = userFiltersSchema.extend({
 })
 
 export const exportUsersQuerySchema = userFiltersSchema.extend({
+  ...exportDates,
   ids: z
     .string()
     .optional()
@@ -46,6 +50,7 @@ export const listReferralCommissionsQuerySchema = z.object({
   q: z.string().trim().max(100).optional(),
   status: commissionStatus.optional(),
   range: z.enum(['7', '30', '90']).optional(),
+  ...exportDates,
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(10),
 })

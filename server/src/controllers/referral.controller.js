@@ -11,6 +11,7 @@ import { roundShares } from '../utils/shares.js'
 import { assertSensitiveAuth, requestWithdrawal } from '../services/withdrawal.service.js'
 import { teamSales } from '../services/network.service.js'
 import { VI, sendExcel, stamp } from '../utils/excel.js'
+import { TIME_ZONE, dayKey } from '../utils/timezone.js'
 
 const MAX_LEVELS = 3 // network is shown down to F3; commission is paid on F1 only
 const MAX_MEMBERS = 5000
@@ -107,7 +108,7 @@ export async function getSummary(req, res) {
   // Sales: what the WHOLE downline (every level, not just F1–F3) has paid for completed purchases
   const sales = await teamSales(userId)
 
-  const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1)
+  const monthStart = new Date(`${dayKey().slice(0, 8)}01T00:00:00+07:00`) // 1st of this month, Vietnam time
   const byLevel = [1, 2, 3].map((l) => network.filter((m) => m.level === l).length)
   const shares = Object.fromEntries(f1Orders.map((s) => [s._id, s.shares]))
 
@@ -198,7 +199,7 @@ export async function getCommissionChart(req, res) {
   const [daily, previous] = await Promise.all([
     WalletTransaction.aggregate([
       { $match: { user: userId, type: 'referral_commission', createdAt: { $gte: new Date(start) } } },
-      { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } }, cents: { $sum: '$amountCents' } } },
+      { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: TIME_ZONE } }, cents: { $sum: '$amountCents' } } },
     ]),
     WalletTransaction.aggregate([
       { $match: { user: userId, type: 'referral_commission', createdAt: { $gte: new Date(start - periodMs), $lt: new Date(start) } } },
@@ -209,7 +210,7 @@ export async function getCommissionChart(req, res) {
   const byDay = Object.fromEntries(daily.map((d) => [d._id, d.cents]))
   const points = []
   for (let t = start; t <= end + DAY / 2; t += DAY) {
-    const key = new Date(t).toISOString().slice(0, 10)
+    const key = dayKey(new Date(t))
     points.push({ date: key, amount: fromCents(byDay[key] ?? 0) })
   }
   const totalCents = daily.reduce((s, d) => s + d.cents, 0)

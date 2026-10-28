@@ -230,10 +230,10 @@ export default function AdminReferralsPage() {
 
   // Excel with every commission matching the current search and status, not only this page
   const [exporting, setExporting] = useState(false)
-  const handleExport = async () => {
+  const handleExport = async ({ from, to }) => {
     setExporting(true)
     try {
-      await exportAdminCommissions({ ...(q && { q }), ...(status && { status }) })
+      await exportAdminCommissions({ ...(q && { q }), ...(status && { status }), ...(from && { from }), ...(to && { to }) })
     } catch (err) {
       toast.error(err.message ?? 'Export failed')
     } finally {
@@ -267,7 +267,7 @@ export default function AdminReferralsPage() {
           <p className="pt-[6.25px] text-title text-muted-foreground">Track referral commissions, who earns them and when they become withdrawable.</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          {tab === 'commissions' && <ExportButton onClick={handleExport} loading={exporting} />}
+          {tab === 'commissions' && <ExportButton onExport={handleExport} loading={exporting} />}
           <SegmentedControl label="Period" options={RANGES} value={range} onChange={setRange} />
         </div>
       </div>

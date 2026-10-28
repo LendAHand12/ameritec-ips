@@ -6,6 +6,8 @@ export const listAdminOrdersQuerySchema = z.object({
   status: z.enum(Object.values(ORDER_STATUS)).optional(),
   paymentMethod: z.enum(PAYMENT_METHODS).optional(),
   shareType: z.enum(SHARE_TYPES).optional(),
+  from: z.iso.date().optional(),
+  to: z.iso.date().optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(10),
 })

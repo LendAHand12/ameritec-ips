@@ -5,7 +5,7 @@ import Order, { ORDER_STATUS } from '../models/Order.js'
 import { getSettings } from '../models/Setting.js'
 import ApiError from '../utils/ApiError.js'
 import { withLineBreaks } from '../utils/text.js'
-import { VI, sendExcel, stamp } from '../utils/excel.js'
+import { VI, dateRange, sendExcel, stamp } from '../utils/excel.js'
 import { fromCents, toCents } from '../utils/money.js'
 import { roundShares } from '../utils/shares.js'
 import { completeOrder } from '../services/order.service.js'
@@ -55,8 +55,9 @@ async function findOrderOrThrow(id) {
 }
 
 /** The filter the Transactions list and its Excel export share. */
-async function buildOrderFilter({ q, status, paymentMethod, shareType }) {
+async function buildOrderFilter({ q, status, paymentMethod, shareType, from, to }) {
   const filter = {
+    ...(from || to ? { createdAt: dateRange(from, to) } : {}),
     ...(status && { status }),
     ...(paymentMethod && { paymentMethod }),
     ...(shareType && { shareType }),

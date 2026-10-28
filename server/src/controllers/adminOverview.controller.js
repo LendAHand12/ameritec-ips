@@ -3,11 +3,10 @@ import { getSettings } from '../models/Setting.js'
 import User from '../models/User.js'
 import { fromCents } from '../utils/money.js'
 import { roundShares } from '../utils/shares.js'
+import { TIME_ZONE, startOfDay } from '../utils/timezone.js'
 
 const DAY = 24 * 60 * 60 * 1000
 const HOUR = 60 * 60 * 1000
-const TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone
-const startOfDay = (d) => new Date(new Date(d).setHours(0, 0, 0, 0))
 
 // Same population the Users page works with: finished registrations only
 const BASE_FILTER = { emailVerified: true, deletedAt: null }

@@ -7,12 +7,12 @@ import User from '../models/User.js'
 import ApiError from '../utils/ApiError.js'
 import { fromCents } from '../utils/money.js'
 import { maskEmail } from '../utils/mask.js'
+import { TIME_ZONE, dayKey, startOfDay } from '../utils/timezone.js'
 import { describeAudit, diff, investorOf, summarizeChanges } from '../services/audit.service.js'
 import { addTicketEvent, sendAttachment, setStatus, ticketFilter, toAttachments, toTicketDetail, toTicketSummary } from '../services/support.service.js'
 
 const DAY = 24 * 60 * 60 * 1000
 const METRICS_DAYS = 30
-const TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 const userDto = (u) => (u ? { id: u.id ?? String(u._id), fullName: u.fullName, email: u.email, referralCode: u.referralCode } : null)
@@ -120,7 +120,7 @@ export async function listTickets(req, res) {
 
 /** Inbox counters, response-time averages (last 30 days) and the analytics breakdowns. */
 export async function getTicketStats(req, res) {
-  const startOfToday = new Date(new Date().setHours(0, 0, 0, 0))
+  const startOfToday = startOfDay()
   const since = new Date(startOfToday.getTime() - (METRICS_DAYS - 1) * DAY)
   const [byStatusRows, byCategoryRows, resolvedToday, [times = {}], volumeRows] = await Promise.all([
     SupportTicket.aggregate([{ $group: { _id: '$status', n: { $sum: 1 } } }]),
@@ -144,7 +144,6 @@ export async function getTicketStats(req, res) {
 
   const byStatus = Object.fromEntries(Object.values(TICKET_STATUS).map((s) => [s, byStatusRows.find((r) => r._id === s)?.n ?? 0]))
   const counts = Object.fromEntries(volumeRows.map((r) => [r._id, r.n]))
-  const dayKey = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE }).format(d) // YYYY-MM-DD
   const volume = Array.from({ length: METRICS_DAYS }, (_, i) => {
     const date = dayKey(new Date(since.getTime() + i * DAY + 12 * 60 * 60 * 1000))
     return { date, count: counts[date] ?? 0 }

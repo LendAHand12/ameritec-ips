@@ -5,7 +5,7 @@ import User, { ACCOUNT_STATUS, FACE_STATUS, USER_STATUS } from '../models/User.j
 import ApiError from '../utils/ApiError.js'
 import { ensureApplicationId } from '../utils/applicationId.js'
 import { maskPhone } from '../utils/mask.js'
-import { VI, sendExcel, stamp } from '../utils/excel.js'
+import { VI, dateRange, sendExcel, stamp } from '../utils/excel.js'
 import { sendAccountApprovedEmail, sendAccountRejectedEmail } from '../services/mail.service.js'
 import { describeAudit, investorOf } from '../services/audit.service.js'
 import { releasePendingCommissions } from '../services/commission.service.js'
@@ -27,8 +27,9 @@ const BASE_FILTER = { emailVerified: true, deletedAt: null }
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-function buildFilter({ q, kycStatus, emailStatus, faceStatus, accountStatus, registeredWithin, submittedWithin }) {
+function buildFilter({ q, kycStatus, emailStatus, faceStatus, accountStatus, registeredWithin, submittedWithin, from, to }) {
   const filter = { ...ALL_USERS }
+  if (from || to) filter.createdAt = dateRange(from, to)
   if (faceStatus) filter['face.status'] = faceStatus === 'none' ? { $in: [FACE_STATUS.NONE, null] } : faceStatus
   if (emailStatus) filter.emailVerified = emailStatus === 'verified'
   // A KYC status only means something once the email is confirmed
@@ -37,7 +38,7 @@ function buildFilter({ q, kycStatus, emailStatus, faceStatus, accountStatus, reg
     filter.emailVerified = true
   }
   if (accountStatus) filter.accountStatus = accountStatus
-  if (registeredWithin) filter.createdAt = { $gte: new Date(Date.now() - registeredWithin * DAY) }
+  if (registeredWithin) filter.createdAt = { ...filter.createdAt, $gte: new Date(Date.now() - registeredWithin * DAY) }
   if (submittedWithin) filter.emailVerifiedAt = { $gte: new Date(Date.now() - submittedWithin * DAY) }
   if (q) {
     const rx = new RegExp(escapeRegex(q), 'i')

@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs'
+import { VN_OFFSET_MS, dayKey } from './timezone.js'
 
 export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
@@ -37,7 +38,8 @@ export async function sendExcel(res, { filename, sheet, columns, rows }) {
   workbook.created = new Date()
   const ws = workbook.addWorksheet(sheet, { views: [{ state: 'frozen', ySplit: 1 }] })
   ws.columns = columns.map((c) => ({ header: c.header, key: c.key, width: c.width ?? 18, style: c.format ? { numFmt: COLUMN_FORMAT[c.format] ?? c.format } : {} }))
-  ws.addRows(rows)
+  // Excel has no time zones: it shows the UTC clock of a Date, so move each date to Vietnam's wall clock first
+  ws.addRows(rows.map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v instanceof Date ? new Date(v.getTime() + VN_OFFSET_MS) : v]))))
 
   const header = ws.getRow(1)
   header.height = 24
@@ -54,4 +56,13 @@ export async function sendExcel(res, { filename, sheet, columns, rows }) {
   res.end()
 }
 
-export const stamp = () => new Date().toISOString().slice(0, 10)
+/** Mongo date condition for an optional From/To ('YYYY-MM-DD', both days included, Vietnam time); undefined when both are empty. */
+export function dateRange(from, to) {
+  if (!from && !to) return undefined
+  return {
+    ...(from && { $gte: new Date(`${from}T00:00:00.000+07:00`) }),
+    ...(to && { $lte: new Date(`${to}T23:59:59.999+07:00`) }),
+  }
+}
+
+export const stamp = () => dayKey()

@@ -5,20 +5,19 @@ import { describeAudit, investorOf } from '../services/audit.service.js'
 import User from '../models/User.js'
 import WalletTransaction, { COMMISSION_STATUS, getBalanceCents } from '../models/WalletTransaction.js'
 import { fromCents, toCents } from '../utils/money.js'
-import { VI, sendExcel, stamp } from '../utils/excel.js'
+import { VI, dateRange, sendExcel, stamp } from '../utils/excel.js'
+import { TIME_ZONE, dayKey, startOfDay } from '../utils/timezone.js'
 
 const DAY = 24 * 60 * 60 * 1000
-const TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const COMMISSION = { type: 'referral_commission' }
 
-const dayKey = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE }).format(d) // YYYY-MM-DD
 
 /** KPIs, rates and the daily commission series for the chosen range (plus the previous period for comparison). */
 export async function getSummary(req, res) {
   const { range } = req.validatedQuery
   const days = Number(range)
-  const startOfToday = new Date(new Date().setHours(0, 0, 0, 0))
+  const startOfToday = startOfDay()
   const since = new Date(startOfToday.getTime() - (days - 1) * DAY)
   const previousSince = new Date(since.getTime() - days * DAY)
 
@@ -79,10 +78,11 @@ export async function getSummary(req, res) {
 
 /** Commission ledger: who earned what, from whose purchase, and whether it is withdrawable yet. */
 /** The commission ledger pipeline the list and its Excel export share. */
-function commissionPipeline({ status, q, range }) {
+function commissionPipeline({ status, q, range, from, to }) {
   const match = { ...COMMISSION }
   if (status) match.status = status
-  if (range) match.createdAt = { $gte: new Date(Date.now() - Number(range) * DAY) }
+  if (from || to) match.createdAt = dateRange(from, to)
+  if (range) match.createdAt = { ...match.createdAt, $gte: new Date(Date.now() - Number(range) * DAY) }
 
   const pipeline = [
     { $match: match },

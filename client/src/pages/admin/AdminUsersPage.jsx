@@ -109,11 +109,12 @@ export default function AdminUsersPage() {
       return next
     })
 
-  const handleExport = async () => {
+  const handleExport = async ({ from, to }) => {
     setExporting(true)
     try {
       const { page: _p, limit: _l, ...rest } = query
-      await exportUsers(selected.size ? { ids: [...selected].join(',') } : rest)
+      const dates = { ...(from && { from }), ...(to && { to }) }
+      await exportUsers({ ...(selected.size ? { ids: [...selected].join(',') } : rest), ...dates })
     } catch (err) {
       toast.error(err.message ?? 'Export failed')
     } finally {
@@ -145,7 +146,7 @@ export default function AdminUsersPage() {
             Manage investor accounts and review identity verification applications.
           </p>
         </div>
-        <ExportButton onClick={handleExport} loading={exporting} count={selected.size} />
+        <ExportButton onExport={handleExport} loading={exporting} count={selected.size} />
       </div>
 
       {/* KYC status tabs */}

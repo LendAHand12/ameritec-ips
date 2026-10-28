@@ -65,11 +65,11 @@ export default function AdminTransactionsPage() {
 
   // Excel with every order matching the current filters, not only this page
   const [exporting, setExporting] = useState(false)
-  const handleExport = async () => {
+  const handleExport = async ({ from, to }) => {
     setExporting(true)
     try {
       const { page: _p, limit: _l, ...rest } = query
-      await exportOrders(rest)
+      await exportOrders({ ...rest, ...(from && { from }), ...(to && { to }) })
     } catch (err) {
       toast.error(err.message ?? 'Export failed')
     } finally {
@@ -100,7 +100,7 @@ export default function AdminTransactionsPage() {
           <h1 className="text-[26px] leading-tight font-bold tracking-[-0.01em] sm:text-heading">Transactions</h1>
           <p className="pt-[6.25px] text-title text-muted-foreground">Confirm share purchases and issue certificates.</p>
         </div>
-        <ExportButton onClick={handleExport} loading={exporting} />
+        <ExportButton onExport={handleExport} loading={exporting} />
       </div>
 
       <div className="mt-[18.75px] grid grid-cols-2 gap-[11.25px] xl:grid-cols-4">

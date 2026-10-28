@@ -1,4 +1,5 @@
 import api from '@/lib/api'
+import { isoDayVn } from '@/lib/format'
 
 // Auth
 export const adminLogin = (data) => api.post('/admin/auth/login', data)
@@ -58,7 +59,7 @@ export const identityImageUrl = (id, side) => `${import.meta.env.VITE_API_URL ??
 async function downloadExcel(path, params, name) {
   const blob = await api.get(path, { params, responseType: 'blob' })
   const url = URL.createObjectURL(blob)
-  const a = Object.assign(document.createElement('a'), { href: url, download: `${name}-${new Date().toISOString().slice(0, 10)}.xlsx` })
+  const a = Object.assign(document.createElement('a'), { href: url, download: `${name}-${isoDayVn()}.xlsx` })
   a.click()
   URL.revokeObjectURL(url)
 }
@@ -110,7 +111,7 @@ export const getAuditLog = (id) => api.get(`/admin/audit-logs/${id}`)
 export async function exportAuditLogs(params) {
   const blob = await api.get('/admin/audit-logs/export', { params, responseType: 'blob' })
   const url = URL.createObjectURL(blob)
-  const a = Object.assign(document.createElement('a'), { href: url, download: `audit-logs-${new Date().toISOString().slice(0, 10)}.csv` })
+  const a = Object.assign(document.createElement('a'), { href: url, download: `audit-logs-${isoDayVn()}.csv` })
   a.click()
   URL.revokeObjectURL(url)
 }

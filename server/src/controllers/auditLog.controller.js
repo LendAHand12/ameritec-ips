@@ -3,6 +3,7 @@ import Admin from '../models/Admin.js'
 import AuditLog, { AUDIT_ACTIONS, AUDIT_CATEGORIES, AUDIT_RECORD_TYPES } from '../models/AuditLog.js'
 import ApiError from '../utils/ApiError.js'
 import { toCsv } from '../utils/csv.js'
+import { dayKey, formatVn } from '../utils/timezone.js'
 
 const DAY = 24 * 60 * 60 * 1000
 // Read-only actions that were logged before views stopped being audited
@@ -118,7 +119,7 @@ export async function exportAuditLogs(req, res) {
   const csv = toCsv(
     ['Date', 'Admin', 'Admin email', 'Category', 'Action', 'Record type', 'Record', 'Description', 'Changes', 'Result', 'Error', 'IP'],
     items.map(toDto).map((l) => [
-      l.createdAt.toISOString(),
+      formatVn(l.createdAt),
       l.actor.name,
       l.actor.email,
       l.categoryLabel,
@@ -133,6 +134,6 @@ export async function exportAuditLogs(req, res) {
     ]),
   )
   res.set('Content-Type', 'text/csv; charset=utf-8')
-  res.set('Content-Disposition', `attachment; filename="audit-logs-${new Date().toISOString().slice(0, 10)}.csv"`)
+  res.set('Content-Disposition', `attachment; filename="audit-logs-${dayKey()}.csv"`)
   res.send(csv)
 }

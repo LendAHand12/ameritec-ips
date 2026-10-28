@@ -17,7 +17,7 @@ import {
 import StatusBadge from '@/components/dashboard/StatusBadge'
 import { ShareSwatch } from '@/components/dashboard/ShareMarker'
 import { useAsync } from '@/hooks/useAsync'
-import { formatDateTime24, formatDuration, formatInt, formatPercent, formatUsdt, formatShares } from '@/lib/format'
+import { formatDateTime24, formatDuration, isoDayVn, formatInt, formatPercent, formatUsdt, formatShares } from '@/lib/format'
 import { KYC_STATUS } from '@/lib/adminUsers'
 import { useAdminAuth } from '@/hooks/useAdminAuth'
 import { ORDER_STATUS } from '@/lib/orders'
@@ -109,11 +109,9 @@ function StatRows({ rows }) {
   )
 }
 
-const hourLabel = new Intl.DateTimeFormat('en-US', { hour: 'numeric' })
-const dayLabel = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
-/** Bucket key ("2026-10-02" or "2026-10-02T14") → axis label. */
-const bucketLabel = (key) => (key.includes('T') ? hourLabel.format(new Date(`${key}:00:00`)) : dayLabel.format(new Date(`${key}T12:00:00`)))
-const isoDay = (d) => new Intl.DateTimeFormat('en-CA').format(d)
+/** Bucket key ("2026-10-02" or "2026-10-02T14", already in Vietnam time) → axis label ("02/10" or "14:00"). */
+const bucketLabel = (key) => (key.includes('T') ? `${key.slice(11, 13)}:00` : `${key.slice(8, 10)}/${key.slice(5, 7)}`)
+const isoDay = isoDayVn
 
 const chartTooltip = { contentStyle: { borderRadius: 8, border: '1px solid var(--border)', fontSize: 12 } }
 
