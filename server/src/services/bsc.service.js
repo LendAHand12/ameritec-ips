@@ -1,3 +1,4 @@
+import { verifyMessage } from 'viem'
 import env from '../config/env.js'
 
 // keccak256("Transfer(address,address,uint256)")
@@ -23,6 +24,18 @@ async function rpc(method, params) {
 
 const topicToAddress = (topic) => `0x${topic.slice(-40)}`.toLowerCase()
 
+/** The text the customer's wallet signs to prove they own the address that paid. Keep in sync with the client. */
+export const paymentProofMessage = (orderCode, txHash) => `Ameritec payment for order ${orderCode}\nTransaction: ${txHash.toLowerCase()}`
+
+/** True when `signature` is `address`'s signature over the payment proof for this order + tx. */
+export async function verifyPaymentProof({ orderCode, txHash, fromAddress, signature }) {
+  try {
+    return await verifyMessage({ address: fromAddress, message: paymentProofMessage(orderCode, txHash), signature })
+  } catch {
+    return false
+  }
+}
+
 /**
  * Checks that `txHash` is a successful USDT (BEP20) transfer of at least `minAmountCents` to `toAddress`,
  * mined no earlier than `notBefore`.
@@ -30,7 +43,7 @@ const topicToAddress = (topic) => `0x${topic.slice(-40)}`.toLowerCase()
  * @returns {{ state: 'verified' | 'pending' | 'invalid', reason?: string, amountCents?: number, confirmations?: number }}
  * 'pending' = not mined yet or not enough confirmations — check again later.
  */
-export async function verifyUsdtPayment({ txHash, toAddress, minAmountCents, notBefore }) {
+export async function verifyUsdtPayment({ txHash, toAddress, minAmountCents, notBefore, fromAddress }) {
   const receipt = await rpc('eth_getTransactionReceipt', [txHash])
   if (!receipt) {
     // Unknown or still in the mempool
@@ -41,11 +54,21 @@ export async function verifyUsdtPayment({ txHash, toAddress, minAmountCents, not
 
   const usdt = env.bsc.usdtContract.toLowerCase()
   const to = toAddress.toLowerCase()
-  const received = receipt.logs
-    .filter((log) => log.address.toLowerCase() === usdt && log.topics[0] === TRANSFER_TOPIC && topicToAddress(log.topics[2] ?? '') === to)
+  const from = fromAddress?.toLowerCase()
+  const transfers = receipt.logs.filter(
+    (log) => log.address.toLowerCase() === usdt && log.topics[0] === TRANSFER_TOPIC && topicToAddress(log.topics[2] ?? '') === to,
+  )
+  // When we know who paid, only count tokens that left that wallet
+  const received = transfers
+    .filter((log) => !from || topicToAddress(log.topics[1] ?? '') === from)
     .reduce((sum, log) => sum + BigInt(log.data), 0n)
 
-  if (received === 0n) return { state: 'invalid', reason: 'No USDT (BEP20) transfer to the payment address found in this transaction' }
+  if (received === 0n) {
+    const reason = transfers.length
+      ? 'The USDT in this transaction was not sent from the wallet that submitted the payment'
+      : 'No USDT (BEP20) transfer to the payment address found in this transaction'
+    return { state: 'invalid', reason }
+  }
 
   // USDT on BSC has 18 decimals; 1 cent = 10^16 units
   const receivedCents = Number(received / 10n ** 16n)

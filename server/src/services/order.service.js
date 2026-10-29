@@ -84,6 +84,7 @@ export async function auditChainPayment(orderId) {
     result = await verifyUsdtPayment({
       txHash: order.txHash,
       toAddress: payment.bep20.address,
+      fromAddress: order.payerAddress,
       minAmountCents: order.amountCents,
       notBefore: new Date(order.createdAt.getTime() - 10 * 60 * 1000),
     })
@@ -107,6 +108,7 @@ export async function checkBep20Order(order) {
   const result = await verifyUsdtPayment({
     txHash: order.txHash,
     toAddress: payment.bep20.address,
+    fromAddress: order.payerAddress,
     minAmountCents: order.amountCents,
     // small allowance for clock skew between server and chain
     notBefore: new Date(order.createdAt.getTime() - 10 * 60 * 1000),

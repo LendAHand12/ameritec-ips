@@ -7,6 +7,7 @@ import ApiError from '../utils/ApiError.js'
 import { fromCents } from '../utils/money.js'
 import { withLineBreaks } from '../utils/text.js'
 import { roundShares } from '../utils/shares.js'
+import { verifyPaymentProof } from '../services/bsc.service.js'
 import { checkBep20Order, nextOrderCode } from '../services/order.service.js'
 import { notifyPaymentNeedsReview } from '../services/telegram.service.js'
 
@@ -177,8 +178,13 @@ export async function submitPayment(req, res) {
     if (await Order.exists({ txHash: req.body.txHash, _id: { $ne: order._id } })) {
       throw new ApiError(409, 'This transaction has already been used for another order', { txHash: 'Transaction already used' }, 'TX_ALREADY_USED')
     }
+    const { txHash, fromAddress, signature } = req.body
+    if (!(await verifyPaymentProof({ orderCode: order.orderCode, txHash, fromAddress, signature }))) {
+      throw new ApiError(400, 'Could not verify that your wallet signed this payment', { txHash: 'Wallet signature is invalid' }, 'INVALID_PAYMENT_PROOF')
+    }
     order.paymentMethod = 'bep20'
-    order.txHash = req.body.txHash
+    order.txHash = txHash
+    order.payerAddress = fromAddress
     order.paymentError = undefined
     order.paidAt = new Date()
     order.status = ORDER_STATUS.VERIFYING

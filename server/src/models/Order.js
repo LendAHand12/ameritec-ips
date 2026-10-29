@@ -27,6 +27,8 @@ const orderSchema = new mongoose.Schema(
     paymentMethod: { type: String, enum: PAYMENT_METHODS },
     // BEP20: a tx hash can only ever pay for one order
     txHash: { type: String, lowercase: true, unique: true, sparse: true },
+    // Wallet that sent the USDT (proved with a signature at submit time); the chain check only counts tokens from it
+    payerAddress: { type: String, lowercase: true },
     // Tx hash of an unfinished order whose user was deleted; freed so it can be used again
     releasedTxHash: String,
     paymentError: String,

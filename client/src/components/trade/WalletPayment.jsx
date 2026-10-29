@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { WagmiProvider, useAccount, useReadContract, useSwitchChain, useWriteContract } from 'wagmi'
+import { WagmiProvider, useAccount, useReadContract, useSignMessage, useSwitchChain, useWriteContract } from 'wagmi'
 import { erc20Abi, formatUnits, parseUnits } from 'viem'
 import { useAppKit, useDisconnect, useWalletInfo } from '@reown/appkit/react'
 import WalletPanel from '@/components/trade/WalletPanel'
@@ -8,6 +8,9 @@ import { ERC20_TRANSFER_ABI, wagmiConfig } from '@/lib/wallet'
 import * as trade from '@/services/trade.service'
 
 const queryClient = new QueryClient()
+
+// Must match paymentProofMessage() in server/src/services/bsc.service.js
+const paymentProofMessage = (orderCode, txHash) => `Ameritec payment for order ${orderCode}\nTransaction: ${txHash.toLowerCase()}`
 
 function friendlyError(err) {
   const text = `${err?.name ?? ''} ${err?.shortMessage ?? ''} ${err?.message ?? ''}`
@@ -23,6 +26,7 @@ function Inner({ order, method, onSubmitted, autoOpen }) {
   const { address, isConnected, chainId } = useAccount()
   const { switchChainAsync } = useSwitchChain()
   const { writeContractAsync } = useWriteContract()
+  const { signMessageAsync } = useSignMessage()
   const [busy, setBusy] = useState(null) // 'sending' | 'submitting'
   const [error, setError] = useState('')
   // Once the transfer is on-chain we only ever need to (re)submit it, never send again
@@ -50,10 +54,12 @@ function Inner({ order, method, onSubmitted, autoOpen }) {
   const submit = async (txHash) => {
     setBusy('submitting')
     try {
-      const { order: updated } = await trade.submitPayment(order.id, { method: 'bep20', txHash })
+      // Sign with the paying wallet so the server knows we control the address that sent the USDT
+      const signature = await signMessageAsync({ message: paymentProofMessage(order.orderCode, txHash) })
+      const { order: updated } = await trade.submitPayment(order.id, { method: 'bep20', txHash, fromAddress: address, signature })
       onSubmitted(updated)
     } catch (err) {
-      setError(err.details?.txHash ?? err.message)
+      setError(err.details?.txHash ?? friendlyError(err))
     } finally {
       setBusy(null)
     }
