@@ -7,7 +7,7 @@ import ApiError from '../utils/ApiError.js'
 import { fromCents } from '../utils/money.js'
 import { withLineBreaks } from '../utils/text.js'
 import { roundShares } from '../utils/shares.js'
-import { auditChainPayment, checkBep20Order, completeOrder, nextOrderCode } from '../services/order.service.js'
+import { checkBep20Order, nextOrderCode } from '../services/order.service.js'
 import { notifyPaymentNeedsReview } from '../services/telegram.service.js'
 
 // Zelle is only offered to US (+1) phone numbers
@@ -181,14 +181,12 @@ export async function submitPayment(req, res) {
     order.txHash = req.body.txHash
     order.paymentError = undefined
     order.paidAt = new Date()
+    order.status = ORDER_STATUS.VERIFYING
     await order.save()
 
-    // The customer's wallet sent the transfer, so the order completes right now — no waiting on the chain.
-    // The background audit only alerts the admins if the transfer turns out not to exist or not to match.
-    const completed = await completeOrder(order._id)
-    if (!completed) throw new ApiError(409, 'Payment for this order has already been submitted', undefined, 'ORDER_NOT_PAYABLE')
-    await Order.updateOne({ _id: order._id }, { chainCheck: { state: 'pending', checkedAt: new Date() } })
-    auditChainPayment(order._id).catch((err) => console.error(`Chain audit failed for ${order.orderCode}:`, err.message))
+    // The order only completes once the chain confirms a matching USDT transfer (checkBep20Order). A fake or
+    // unconfirmed hash stays in "verifying" and is picked up by the background watcher, then goes to admin review.
+    await checkBep20Order(order).catch((err) => console.error(`BEP20 check failed for ${order.orderCode}:`, err.message))
   } else {
     if (!settings.payment.zelle.enabled || !settings.payment.zelle.qrImage || !canUseZelle(req.user)) throw new ApiError(400, 'Zelle is not available for your account')
     order.paymentMethod = 'zelle'

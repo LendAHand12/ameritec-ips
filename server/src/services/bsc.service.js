@@ -4,12 +4,17 @@ import env from '../config/env.js'
 const TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
 
 async function rpc(method, params) {
-  const res = await fetch(env.bsc.rpcUrl, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-    signal: AbortSignal.timeout(15_000),
-  })
+  let res
+  for (let attempt = 0; attempt < 4; attempt++) {
+    res = await fetch(env.bsc.rpcUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      signal: AbortSignal.timeout(15_000),
+    })
+    if (res.status !== 429) break
+    await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** attempt)) // rate limited: back off and retry
+  }
   if (!res.ok) throw new Error(`BSC RPC HTTP ${res.status}`)
   const body = await res.json()
   if (body.error) throw new Error(`BSC RPC: ${body.error.message}`)
