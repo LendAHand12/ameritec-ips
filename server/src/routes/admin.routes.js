@@ -13,6 +13,7 @@ import * as auditLog from '../controllers/auditLog.controller.js'
 import { auditAction as act, auditTrail } from '../services/audit.service.js'
 import { auditStatsQuerySchema, exportAuditLogsQuerySchema, listAuditLogsQuerySchema } from '../validators/auditLog.validator.js'
 import { protectAdmin, requirePermission, requireSuperAdmin } from '../middlewares/auth.js'
+import { adminIpGuard } from '../middlewares/adminIp.js'
 import { validate } from '../middlewares/validate.js'
 import { authLimiter, otpLimiter } from '../middlewares/rateLimit.js'
 import { certificateUpload, settingsUpload, supportUpload } from '../middlewares/upload.js'
@@ -56,8 +57,8 @@ const router = Router()
 router.use(auditTrail)
 
 // Admin authentication (separate from customer auth)
-router.post('/auth/login', act('admin.login'), authLimiter, validate(adminLoginSchema), adminAuth.login)
-router.post('/auth/login/2fa', act('admin.login'), otpLimiter, validate(adminLoginTwoFactorSchema), adminAuth.loginTwoFactor)
+router.post('/auth/login', adminIpGuard, act('admin.login'), authLimiter, validate(adminLoginSchema), adminAuth.login)
+router.post('/auth/login/2fa', adminIpGuard, act('admin.login'), otpLimiter, validate(adminLoginTwoFactorSchema), adminAuth.loginTwoFactor)
 router.post('/auth/logout', act('admin.logout'), adminAuth.logout)
 router.get('/auth/me', protectAdmin, adminAuth.me)
 

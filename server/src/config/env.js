@@ -12,6 +12,11 @@ const env = {
     expiresIn: process.env.JWT_EXPIRES_IN ?? '7d',
   },
   adminJwtExpiresIn: process.env.ADMIN_JWT_EXPIRES_IN ?? '8h',
+  // Only these IPs can sign in to the admin portal; empty = no restriction
+  adminIpWhitelist: (process.env.ADMIN_IP_WHITELIST ?? '')
+    .split(',')
+    .map((ip) => ip.trim().replace(/^::ffff:/i, ''))
+    .filter(Boolean),
   smtp: {
     host: process.env.SMTP_HOST,
     port: Number(process.env.SMTP_PORT ?? 465),
