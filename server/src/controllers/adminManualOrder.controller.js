@@ -47,7 +47,8 @@ export async function createManualOrder(req, res) {
     paymentMethod,
     ...(txHash && { txHash }),
     ...(paymentMethod === 'zelle' && reference && { zelleReference: reference }),
-    manual: { createdBy: req.admin._id, reference, note, commissionPaid: payCommission, kind: convert ? 'convert' : 'payment' },
+    ...(note && { internalNote: note }),
+    manual: { createdBy: req.admin._id, reference, commissionPaid: payCommission, kind: convert ? 'convert' : 'payment' },
   })
   const completed = await completeOrder(order._id, { by: 'admin', adminId: req.admin._id, payCommission })
   if (!completed) throw new ApiError(500, 'Could not complete the order')

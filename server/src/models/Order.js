@@ -36,7 +36,6 @@ const orderSchema = new mongoose.Schema(
     manual: {
       createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin' },
       reference: String, // tx hash / Zelle confirmation / bank reference
-      note: String,
       commissionPaid: Boolean, // whether the referrer was paid for this order
       // 'convert': the admin entered a number of shares to credit (no new payment); default is a payment received
       kind: { type: String, enum: ['payment', 'convert'], default: 'payment' },
@@ -53,7 +52,7 @@ const orderSchema = new mongoose.Schema(
     completedBy: { type: String, enum: ['system', 'admin'] },
     reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin' },
     rejectionReason: String,
-    // Admin-only note; editable on any order (falls back to manual.note for older manual orders)
+    // Note written by admins; editable on any order (also filled from the manual-order form)
     internalNote: String,
 
     certificate: {

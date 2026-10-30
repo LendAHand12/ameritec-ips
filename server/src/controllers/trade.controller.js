@@ -5,7 +5,6 @@ import { getSettings } from '../models/Setting.js'
 import { getBalanceCents, getPendingCents } from '../models/WalletTransaction.js'
 import ApiError from '../utils/ApiError.js'
 import { fromCents } from '../utils/money.js'
-import { withLineBreaks } from '../utils/text.js'
 import { roundShares } from '../utils/shares.js'
 import { verifyPaymentProof } from '../services/bsc.service.js'
 import { checkBep20Order, nextOrderCode } from '../services/order.service.js'
@@ -23,9 +22,8 @@ export const toOrderDto = (o) => ({
   amount: fromCents(o.amountCents),
   status: o.status,
   paymentMethod: o.paymentMethod ?? null,
-  // Orders an admin created by hand: whether it was a share conversion (no payment) and the admin's note
+  // Orders an admin created by hand: whether it was a share conversion (no payment)
   isConversion: o.manual?.kind === 'convert',
-  note: o.manual?.createdBy ? (withLineBreaks(o.manual.note) ?? null) : null,
   txHash: o.txHash ?? null,
   zelleReference: o.zelleReference ?? null,
   paymentError: o.paymentError ?? null,
