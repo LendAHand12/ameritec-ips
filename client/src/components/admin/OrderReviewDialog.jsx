@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ExternalLinkIcon, FileUpIcon } from 'lucide-react'
+import { ExternalLinkIcon, FileUpIcon, PencilIcon, Undo2Icon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -30,11 +30,14 @@ export default function OrderReviewDialog({ orderId, onClose, onChanged }) {
   const [busy, setBusy] = useState(null)
   const [rejecting, setRejecting] = useState(false)
   const [reason, setReason] = useState('')
+  const [editingNote, setEditingNote] = useState(false)
+  const [noteDraft, setNoteDraft] = useState('')
   const fileRef = useRef(null)
 
   useEffect(() => {
     if (!orderId) return
     setOrder(null)
+    setEditingNote(false)
     setRejecting(false)
     setReason('')
     adminService
@@ -114,7 +117,6 @@ export default function OrderReviewDialog({ orderId, onClose, onChanged }) {
                   <Row label={order.manual.kind === 'convert' ? 'Share conversion' : 'Created manually'}>
                     {order.manual.kind === 'convert' ? 'Shares credited by an admin, no payment received' : 'By an admin'} · referral commission {order.manual.commissionPaid ? 'paid' : 'not paid'}
                     {order.manual.reference && <span className="block text-muted-foreground">Reference: {order.manual.reference}</span>}
-                    {order.manual.note && <span className="block whitespace-pre-line text-muted-foreground">{order.manual.note}</span>}
                   </Row>
                 )}
                 {order.txHash && (
@@ -159,6 +161,40 @@ export default function OrderReviewDialog({ orderId, onClose, onChanged }) {
               </div>
             )}
 
+            <section className="space-y-2 rounded-lg border p-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold">Internal note</h3>
+                {canManage && !editingNote && (
+                  <Button variant="outline" size="sm" onClick={() => { setNoteDraft(order.internalNote ?? ''); setEditingNote(true) }} disabled={!!busy}>
+                    <PencilIcon />
+                    Edit
+                  </Button>
+                )}
+              </div>
+              {editingNote ? (
+                <>
+                  <Textarea value={noteDraft} onChange={(e) => setNoteDraft(e.target.value)} maxLength={500} autoFocus />
+                  <div className="flex justify-end gap-2">
+                    <Button variant="outline" onClick={() => setEditingNote(false)} disabled={!!busy}>
+                      Cancel
+                    </Button>
+                    <Button
+                      disabled={!!busy}
+                      onClick={async () => {
+                        await run('note', () => adminService.updateOrderNote(order.id, noteDraft.trim()), 'Note saved')
+                        setEditingNote(false)
+                      }}
+                    >
+                      {busy === 'note' && <Spinner />}
+                      Save
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <p className="whitespace-pre-line text-sm text-muted-foreground">{order.internalNote || 'No note'}</p>
+              )}
+            </section>
+
             {order.status === 'completed' && (
               <section className="flex flex-wrap items-center gap-3 rounded-lg border p-3">
                 <div className="min-w-0 flex-1">
@@ -179,8 +215,27 @@ export default function OrderReviewDialog({ orderId, onClose, onChanged }) {
                   {busy === 'upload' ? <Spinner /> : <FileUpIcon />}
                   {order.certificate ? 'Replace' : 'Upload certificate'}
                 </Button>
+                {order.certificate && (
+                  <Button
+                    variant="destructive"
+                    disabled={!!busy}
+                    onClick={() => window.confirm('Revoke this certificate? The file will be deleted and you can upload a new one.') && run('revoke', () => adminService.revokeCertificate(order.id), 'Certificate revoked')}
+                  >
+                    {busy === 'revoke' ? <Spinner /> : <Undo2Icon />}
+                    Revoke
+                  </Button>
+                )}
                 </>
 )}
+                {order.certificate && (
+                  <div className="w-full overflow-hidden rounded-lg border bg-muted">
+                    {order.certificate.mimeType === 'application/pdf' ? (
+                      <iframe src={adminService.adminCertificateUrl(order.id)} title="Share certificate" className="h-[480px] w-full bg-card" />
+                    ) : (
+                      <img src={`${adminService.adminCertificateUrl(order.id)}?v=${order.certificate.uploadedAt}`} alt={`Certificate for ${order.orderCode}`} className="mx-auto max-h-[480px] w-full object-contain" />
+                    )}
+                  </div>
+                )}
               </section>
             )}
 

@@ -30,6 +30,10 @@ export const manualOrderSchema = z
     if (d.paymentMethod === 'convert' && (d.note ?? '').length < 3) ctx.addIssue({ code: 'custom', path: ['note'], message: 'Explain this conversion in the internal note' })
   })
 
+export const orderNoteSchema = z.object({
+  note: z.string().trim().max(500),
+})
+
 export const rejectOrderSchema = z.object({
   reason: z.string().trim().min(1, 'Enter a reason').max(500),
 })

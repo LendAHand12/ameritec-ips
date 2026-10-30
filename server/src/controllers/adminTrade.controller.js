@@ -38,6 +38,8 @@ const settingsSnapshot = (s) => ({
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const removeFile = (dir, filename) => filename && fs.promises.unlink(path.resolve(dir, path.basename(filename))).catch(() => {})
 
+const noteOf = (o) => withLineBreaks(o.internalNote ?? o.manual?.note) ?? null
+
 const toAdminOrderDto = (o) => ({
   ...toOrderDto(o),
   user: o.user && { id: o.user.id, fullName: o.user.fullName, email: o.user.email, phone: o.user.phone, referralCode: o.user.referralCode },
@@ -45,7 +47,8 @@ const toAdminOrderDto = (o) => ({
   manual: o.manual?.createdBy ? { reference: o.manual.reference ?? null, note: withLineBreaks(o.manual.note) ?? null, commissionPaid: !!o.manual.commissionPaid, kind: o.manual.kind ?? 'payment' } : null,
   // Background on-chain audit of an instantly-completed wallet payment
   chainCheck: o.chainCheck?.state ? { state: o.chainCheck.state, reason: o.chainCheck.reason ?? null } : null,
-  certificate: o.certificate?.filename ? { originalName: o.certificate.originalName, uploadedAt: o.certificate.uploadedAt } : null,
+  internalNote: noteOf(o),
+  certificate: o.certificate?.filename ? { originalName: o.certificate.originalName, mimeType: o.certificate.mimeType ?? null, uploadedAt: o.certificate.uploadedAt } : null,
 })
 
 async function findOrderOrThrow(id) {
@@ -127,7 +130,7 @@ export async function exportOrders(req, res) {
       txHash: o.txHash,
       zelleReference: o.zelleReference,
       commissionPaid: o.manual?.createdBy ? VI.yesNo(o.manual.commissionPaid) : '',
-      note: withLineBreaks(o.manual?.note),
+      note: noteOf(o),
     })),
   })
 }
@@ -195,6 +198,30 @@ export async function uploadCertificate(req, res) {
   await order.save()
   if (previous) removeFile(env.certificates.dir, previous)
 
+  res.json({ data: toAdminOrderDto(order) })
+}
+
+/** Removes the certificate file so the admin can upload a fresh one. */
+export async function revokeCertificate(req, res) {
+  describeAudit(req, { record: { type: 'order', id: req.params.id } })
+  const order = await findOrderOrThrow(req.params.id)
+  if (!order.certificate?.filename) throw new ApiError(404, 'No certificate uploaded')
+  describeAudit(req, { investor: investorOf(order.user), record: orderRecord(order), description: `Revoked certificate (${order.certificate.originalName})` })
+
+  const previous = order.certificate.filename
+  order.certificate = undefined
+  await order.save()
+  removeFile(env.certificates.dir, previous)
+
+  res.json({ data: toAdminOrderDto(order) })
+}
+
+export async function updateOrderNote(req, res) {
+  describeAudit(req, { record: { type: 'order', id: req.params.id } })
+  const order = await findOrderOrThrow(req.params.id)
+  describeAudit(req, { investor: investorOf(order.user), record: orderRecord(order), description: 'Edited internal note' })
+  order.internalNote = req.body.note
+  await order.save()
   res.json({ data: toAdminOrderDto(order) })
 }
 

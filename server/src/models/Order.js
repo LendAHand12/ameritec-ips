@@ -53,6 +53,8 @@ const orderSchema = new mongoose.Schema(
     completedBy: { type: String, enum: ['system', 'admin'] },
     reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin' },
     rejectionReason: String,
+    // Admin-only note; editable on any order (falls back to manual.note for older manual orders)
+    internalNote: String,
 
     certificate: {
       filename: String,

@@ -27,7 +27,7 @@ import {
   updateTicketSchema,
 } from '../validators/support.validator.js'
 import { createAdminSchema, resetAdminPasswordSchema, roleSchema, sendNotificationSchema, updateAdminSchema } from '../validators/adminAccounts.validator.js'
-import { listAdminOrdersQuerySchema, manualOrderSchema, rejectOrderSchema, updateSettingsSchema } from '../validators/adminTrade.validator.js'
+import { listAdminOrdersQuerySchema, manualOrderSchema, orderNoteSchema, rejectOrderSchema, updateSettingsSchema } from '../validators/adminTrade.validator.js'
 import {
   adminLoginSchema,
   adminLoginTwoFactorSchema,
@@ -124,7 +124,9 @@ router.get('/orders/:id', requirePermission('orders:view'), adminTrade.getOrder)
 router.patch('/orders/:id/approve', requirePermission('orders:manage'), act('order.approve'), adminTrade.approveOrder)
 router.patch('/orders/:id/reject', requirePermission('orders:manage'), act('order.reject'), validate(rejectOrderSchema), adminTrade.rejectOrder)
 router.post('/orders/:id/certificate', requirePermission('orders:manage'), act('order.certificate_upload'), certificateUpload.single('certificate'), adminTrade.uploadCertificate)
+router.delete('/orders/:id/certificate', requirePermission('orders:manage'), act('order.certificate_revoke'), adminTrade.revokeCertificate)
 router.get('/orders/:id/certificate', requirePermission('orders:view'), adminTrade.getCertificate)
+router.patch('/orders/:id/note', requirePermission('orders:manage'), act('order.note_update'), validate(orderNoteSchema), adminTrade.updateOrderNote)
 
 // Operational parameters (share prices, commission, payment methods)
 router.get('/settings', requirePermission('parameters:view'), adminTrade.getSettingsHandler)

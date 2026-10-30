@@ -82,6 +82,8 @@ export function uploadCertificate(id, file) {
   form.append('certificate', file)
   return api.post(`/admin/orders/${id}/certificate`, form)
 }
+export const revokeCertificate = (id) => api.delete(`/admin/orders/${id}/certificate`)
+export const updateOrderNote = (id, note) => api.patch(`/admin/orders/${id}/note`, { note })
 export const adminCertificateUrl = (id) => `${import.meta.env.VITE_API_URL ?? ''}/api/admin/orders/${id}/certificate`
 
 // Operational parameters
