@@ -33,7 +33,12 @@ services:
           memory: 128m
           pids: 64
 
+  # The containerised database, TLS 1.3 only. Not started by default: the server uses the MongoDB
+  # installed on this machine (IPS_MONGODB_URI below). docker-compose.test.yml turns it on, and
+  # `docker compose --profile docker-mongo up` does too, with the server's MONGODB_URI set to
+  # mongodb://mongo:27017/ameritec_ips?tls=true&tlsCAFile=/tls/mongo-ca.crt&tlsCertificateKeyFile=/tls/mongo-client.pem
   mongo:
+    profiles: ["docker-mongo"]
     image: mongo:8.0@sha256:4a4ab5d4834207389e0d7270fac988e21ffedccecba77991a552f755df229907
     # The image's mongodb user; the data volume takes its ownership from the image.
     user: "999:999"
@@ -81,8 +86,8 @@ services:
     environment:
       # Set here, not in the env file: an env file copied from the example cannot switch production off
       NODE_ENV: production
-      # TLS 1.3 to the database, its CA and the server's client certificate from tls/mongo-pki.sh
-      MONGODB_URI: "mongodb://mongo:27017/ameritec_ips?tls=true&tlsCAFile=/tls/mongo-ca.crt&tlsCertificateKeyFile=/tls/mongo-client.pem"
+      # The MongoDB on this machine (plain connection). Set IPS_MONGODB_URI to use another one.
+      MONGODB_URI: ${IPS_MONGODB_URI:-mongodb://host.docker.internal:27017/ameritec_ips}
       UPLOAD_DIR: /data/uploads
       KYC_DIR: /data/storage/kyc
       CERTIFICATE_DIR: /data/storage/certificates
@@ -103,11 +108,11 @@ services:
         read_only: true
         volume:
           subpath: gateway
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       pki:
         condition: service_completed_successfully
-      mongo:
-        condition: service_healthy
       face-engine:
         condition: service_healthy
     read_only: true
