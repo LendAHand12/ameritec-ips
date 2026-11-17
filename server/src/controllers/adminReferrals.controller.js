@@ -2,7 +2,7 @@ import { getSettings } from '../models/Setting.js'
 import Withdrawal, { WITHDRAWAL_STATUS } from '../models/Withdrawal.js'
 import ApiError from '../utils/ApiError.js'
 import { describeAudit, investorOf } from '../services/audit.service.js'
-import User from '../models/User.js'
+import User, { KYC_COMPLETE_EXPR, kycStatusOf } from '../models/User.js'
 import WalletTransaction, { COMMISSION_STATUS, getBalanceCents } from '../models/WalletTransaction.js'
 import { fromCents, toCents } from '../utils/money.js'
 import { VI, sendExcel, stamp } from '../utils/excel.js'
@@ -177,8 +177,9 @@ export async function listReferrers(req, res) {
 
   const pipeline = [
     { $match: { referredBy: { $ne: null }, deletedAt: null } },
-    { $group: { _id: '$referredBy', referred: { $sum: 1 }, approved: { $sum: { $cond: [{ $eq: ['$status', 'approved'] }, 1, 0] } }, members: { $push: '$_id' } } },
-    { $lookup: { from: 'users', localField: '_id', foreignField: '_id', as: 'user', pipeline: [{ $project: { fullName: 1, referralCode: 1, status: 1, accountStatus: 1, deletedAt: 1 } }] } },
+    // approved: referrals whose KYC is complete (the 3 identity photos and the face) and not rejected
+    { $group: { _id: '$referredBy', referred: { $sum: 1 }, approved: { $sum: { $cond: [{ $and: [{ $ne: ['$status', 'rejected'] }, KYC_COMPLETE_EXPR] }, 1, 0] } }, members: { $push: '$_id' } } },
+    { $lookup: { from: 'users', localField: '_id', foreignField: '_id', as: 'user', pipeline: [{ $project: { fullName: 1, referralCode: 1, status: 1, accountStatus: 1, deletedAt: 1, faceVerified: 1, identity: 1 } }] } },
     { $unwind: '$user' },
     { $match: { 'user.deletedAt': null } },
   ]
@@ -244,7 +245,7 @@ export async function listReferrers(req, res) {
       id: String(r._id),
       fullName: r.user.fullName,
       referralCode: r.user.referralCode,
-      kycStatus: r.user.status,
+      kycStatus: kycStatusOf(r.user),
       accountStatus: r.user.accountStatus,
       referred: r.referred,
       referredApproved: r.approved,

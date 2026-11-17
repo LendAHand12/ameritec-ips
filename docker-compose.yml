@@ -1,10 +1,16 @@
 name: ips
 
+# The face engine runs apart, in the face project (AmeritecFace), started first:
+#   cd ../AmeritecFace && docker compose up -d
+# From it this stack takes the network ameritec-face (the server calls https://face-engine:9000 on
+# it), the volume ameritec-face-pki (the server's client certificate for the engine) and the image
+# ameritec-face-assets (the face page's SDK and MediaPipe files, built into the proxy image).
+
 services:
   # Issues the certificates into the pki volume and exits; the services that use them wait for
   # it (tls/pki.sh, copied from facetec unchanged). The IPS server holds facetec's "gateway"
-  # certificates: it plays the gateway's part towards the face engine. Then tls/mongo-pki.sh, the
-  # database link's.
+  # certificates. Then tls/mongo-pki.sh, the database link's. The face engine's certificates
+  # come from the face project's own pki (the face-pki volume below).
   pki:
     build:
       context: .
@@ -94,8 +100,9 @@ services:
       SETTINGS_FILE_DIR: /data/storage/settings
       SUPPORT_FILE_DIR: /data/storage/support
       FACE_KEY_DIR: /keys
-      FACE_TLS_DIR: /tls
-      FACETEC_URL: ${FACETEC_URL:-https://face-engine:9000}
+      FACE_ENGINE_URL: ${FACE_ENGINE_URL:-https://face-engine:9000}
+      # The face project's certificates for this server: its CA, the client certificate the engine accepts
+      FACE_TLS_DIR: /face-tls
       # Mutual TLS 1.3, ML-KEM-768 only: the public proxy is its only caller
       SERVER_TLS_DIR: /tls
     volumes:
@@ -108,13 +115,17 @@ services:
         read_only: true
         volume:
           subpath: gateway
+      - type: volume
+        source: face-pki
+        target: /face-tls
+        read_only: true
+        volume:
+          subpath: gateway
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
       pki:
         condition: service_completed_successfully
-      face-engine:
-        condition: service_healthy
     read_only: true
     tmpfs:
       - /tmp
@@ -127,6 +138,7 @@ services:
       default:
         aliases:
           - gateway
+      face: {}
     deploy:
       resources:
         limits:
@@ -150,6 +162,8 @@ services:
       context: .
       dockerfile: client/Dockerfile
       target: proxy
+      args:
+        FACE_ASSETS: ${FACE_ASSETS:-ameritec-face-assets:latest}
     image: ips-proxy
     ports:
       - "443:8443"
@@ -184,81 +198,18 @@ services:
       timeout: 3s
       retries: 30
 
-  # The face engine, as in facetec's docker-compose.yml: face-engine/ on the model files in
-  # ai-engine/engine/models, mounted read-only.
-  face-engine:
-    build:
-      context: .
-      dockerfile: face-engine/Dockerfile
-      target: runtime
-    image: ips-face-engine
-    # TLS 1.3 with ML-KEM-768 only (OPENSSL_CONF), its ML-DSA-44 certificate, and the IPS
-    # server's client certificate required.
-    command:
-      - python
-      - -m
-      - uvicorn
-      - app:app
-      - --host=0.0.0.0
-      - --port=9000
-      - --workers=1
-      - --no-access-log
-      - --ssl-certfile=/tls/server.crt
-      - --ssl-keyfile=/tls/server.key
-      - --ssl-ca-certs=/tls/callers.crt
-      - --ssl-cert-reqs=2
-    environment:
-      FACETECH_MODEL_DIR: /models
-      FACETECH_CHECKS_FILE: /app/checks.json
-      CHALLENGE_POLICY: ${CHALLENGE_POLICY:-single-turn-v1}
-      PAD_TURN_FAR: ${PAD_TURN_FAR:-on}
-      PAD_FORGIVE: ${PAD_FORGIVE:-on}
-      FACETECH_THREADS: "4"
-      OMP_NUM_THREADS: "1"
-      OPENSSL_CONF: /etc/amfatec/openssl.cnf
-      AMFATEC_ALLOW_NONCOMMERCIAL: ${AMFATEC_ALLOW_NONCOMMERCIAL:-1}
-      FACE_ENGINE_TRACE_FILE: /var/log/face-engine/decisions.jsonl
-    volumes:
-      - engine-traces:/var/log/face-engine
-      - type: bind
-        source: ./ai-engine/engine/models
-        target: /models
-        read_only: true
-      - ./tls/openssl.cnf:/etc/amfatec/openssl.cnf:ro
-      - type: volume
-        source: pki
-        target: /tls
-        read_only: true
-        volume:
-          subpath: face-engine
-    depends_on:
-      pki:
-        condition: service_completed_successfully
-    read_only: true
-    tmpfs:
-      - /tmp
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    # Decrypted scans are in its memory: none of it may be swapped to disk.
-    memswap_limit: 1536m
-    deploy:
-      resources:
-        limits:
-          cpus: "4"
-          memory: 1536m
-          pids: 256
-    healthcheck:
-      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 9000), 2)"]
-      interval: 5s
-      timeout: 4s
-      retries: 30
-      start_period: 60s
+networks:
+  # The face project's network (AmeritecFace/docker-compose.yml)
+  face:
+    external: true
+    name: ${FACE_NETWORK:-ameritec-face}
 
 volumes:
   mongodata:
   ipsdata:
   keys:
   pki:
-  engine-traces:
+  # The face project's pki volume, read-only here
+  face-pki:
+    external: true
+    name: ${FACE_PKI_VOLUME:-ameritec-face-pki}

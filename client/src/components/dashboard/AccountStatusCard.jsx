@@ -7,7 +7,8 @@ import StatusBadge from './StatusBadge'
 /** Security checks derived from the real user record. */
 export function securityChecks(user) {
   return [
-    { label: 'Identity Verification', ok: user.status === 'approved', okText: 'Verified', badText: 'Pending' },
+    // KYC: the 3 identity photos and the face (server User.js kycStatusOf)
+    { label: 'Identity Verification', ok: user.kycStatus === 'approved', okText: 'Complete', badText: 'Incomplete' },
     { label: 'Two-factor authentication', ok: !!user.twoFactor?.enabled, okText: 'Enabled', badText: 'Disabled' },
     { label: 'Email verification', ok: !!user.emailVerified, okText: 'Verified', badText: 'Pending' },
     { label: 'Face ID', ok: !!user.faceVerified, okText: 'Enrolled', badText: 'Not set up' },

@@ -38,7 +38,6 @@ import {
   listUsersQuerySchema,
   adjustBalanceSchema,
   changeReferrerSchema,
-  rejectFaceSchema,
   listWithdrawalsQuerySchema,
   markWithdrawalPaidSchema,
   rejectWithdrawalSchema,
@@ -46,6 +45,8 @@ import {
   listReferrersQuerySchema,
   referralSummaryQuerySchema,
   deleteUserSchema,
+  deleteFaceSchema,
+  rejectIdentitySchema,
   lockUserSchema,
   overviewQuerySchema,
   rejectUserSchema,
@@ -107,9 +108,10 @@ router.patch('/users/:id/approve', requirePermission('users:manage'), act('user.
 router.patch('/users/:id/reject', requirePermission('users:manage'), act('user.reject'), sealed(), validate(rejectUserSchema), admin.rejectUser)
 router.patch('/users/:id/lock', requirePermission('users:manage'), act('user.lock'), validate(lockUserSchema), admin.lockUser)
 router.patch('/users/:id/unlock', requirePermission('users:manage'), act('user.unlock'), admin.unlockUser)
+router.patch('/users/:id/identity/approve', requirePermission('users:manage'), act('user.identity_approve'), sealed(), admin.approveIdentity)
+router.patch('/users/:id/identity/reject', requirePermission('users:manage'), act('user.identity_reject'), sealed(), validate(rejectIdentitySchema), admin.rejectIdentity)
+router.delete('/users/:id/face', requirePermission('users:manage'), act('user.face_delete'), sealed(), validate(deleteFaceSchema), admin.deleteFace)
 router.post('/users/:id/manual-order', requirePermission('orders:manage'), act('order.manual'), sealed(), validate(manualOrderSchema), adminUsers.createManualOrder)
-router.patch('/users/:id/face/approve', requirePermission('users:manage'), act('user.face_approve'), sealed(), admin.approveFace)
-router.patch('/users/:id/face/reject', requirePermission('users:manage'), act('user.face_reject'), sealed(), validate(rejectFaceSchema), admin.rejectFace)
 router.patch('/users/:id/verify-email', requirePermission('users:manage'), act('user.verify_email'), admin.verifyUserEmail)
 router.patch('/users/:id/referrer', requirePermission('users:manage'), act('user.change_referrer'), validate(changeReferrerSchema), admin.changeReferrer)
 router.delete('/users/:id', requirePermission('users:manage'), act('user.delete'), validate(deleteUserSchema), admin.deleteUser)

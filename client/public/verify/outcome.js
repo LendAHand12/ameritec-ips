@@ -92,6 +92,8 @@ const BY_CODE = {
   SESSION_EXPIRED: 'expired',
   SUBJECT_MISMATCH: 'changed',
   FACE_CHECK_REQUIRED: 'verifyfirst',
+  // One person, one account: this face is saved on another account (IPS server, face/routes.js)
+  FACE_IN_USE: 'inuse',
   RECENT_LOGIN_REQUIRED: 'reauth',
   CONSENT_REQUIRED: 'consent',
   CONSENT_CHANGED: 'consent',

@@ -3,10 +3,10 @@ import api from '@/lib/api'
 export const getAccount = () => api.get('/account')
 export const getSession = () => api.get('/account/session')
 export const updatePhone = (data) => api.patch('/account/phone', data)
-// Both need a face check from the last 10 minutes (the face page, /app?check=1)
-export const setupTwoFactor = () => api.post('/account/2fa/setup')
+export const changePassword = (data) => api.post('/account/password', data)
+export const setupTwoFactor = (password) => api.post('/account/2fa/setup', { password })
 export const enableTwoFactor = (setupToken, code) => api.post('/account/2fa/enable', { setupToken, code })
-export const disableTwoFactor = (code) => api.post('/account/2fa/disable', { code })
+export const disableTwoFactor = (password, code) => api.post('/account/2fa/disable', { password, code })
 // side: 'front' | 'back' | 'selfie' (the person holding the document)
 export const uploadIdentityPhoto = (side, file) => {
   const form = new FormData()

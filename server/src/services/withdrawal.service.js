@@ -1,5 +1,5 @@
 import env from '../config/env.js'
-import User, { ACCOUNT_STATUS, USER_STATUS } from '../models/User.js'
+import User, { ACCOUNT_STATUS, ID_REVIEW, USER_STATUS, idPhotosStatus } from '../models/User.js'
 import Withdrawal from '../models/Withdrawal.js'
 import { getBalanceCents } from '../models/WalletTransaction.js'
 import { getSettings } from '../models/Setting.js'
@@ -25,26 +25,41 @@ export async function assertTwoFactor(userId, code) {
 }
 
 /**
- * Re-authenticates before a sensitive change (saving a wallet, withdrawing, changing the phone). Users with
- * two-factor enabled give a fresh authenticator code; everyone else a face check from the last 10 minutes.
+ * Re-authenticates before a sensitive change (saving a wallet, changing the phone or password). Users with
+ * two-factor enabled give a fresh authenticator code; everyone else confirms their password.
  */
-export async function assertSensitiveAuth(req, { code } = {}) {
-  const user = await User.findById(req.user._id).select('+twoFactor.secret +twoFactor.lastUsedStep')
+export async function assertSensitiveAuth(userId, { code, password } = {}) {
+  const user = await User.findById(userId).select('+password +twoFactor.secret +twoFactor.lastUsedStep')
   if (user?.twoFactor?.enabled) {
     if (!code) throw new ApiError(400, 'Enter the 6-digit code', { code: 'Enter the 6-digit code' }, 'CODE_INVALID')
-    return assertTwoFactor(user._id, code)
+    return assertTwoFactor(userId, code)
   }
-  if (!isFresh(req.faceAt)) throw new ApiError(403, 'Check your face first', undefined, 'FACE_CHECK_REQUIRED')
+  if (!password) throw new ApiError(400, 'Enter your password', { password: 'Enter your password' }, 'PASSWORD_INVALID')
+  if (!user || !(await user.comparePassword(password))) {
+    throw new ApiError(400, 'Incorrect password', { password: 'Incorrect password' }, 'PASSWORD_INVALID')
+  }
 }
 
-/** Creates a withdrawal for `user` (a loaded User). The code must already be verified. */
-export async function requestWithdrawal(user, amountCents) {
+/**
+ * Creates a withdrawal for `user` (a loaded User). Needs KYC complete (the 3 identity photos approved
+ * by an admin, and the face), and a face check from the last 10 minutes on this session (`faceAt`, protect's req.faceAt; the face page, /app?check=1).
+ */
+export async function requestWithdrawal(user, amountCents, { faceAt = 0 } = {}) {
   if (user.status === USER_STATUS.REJECTED || user.accountStatus !== ACCOUNT_STATUS.ACTIVE || user.deletedAt) {
     throw new ApiError(403, 'Your account can’t withdraw right now', undefined, 'WITHDRAW_NOT_ALLOWED')
   }
-  if (!user.faceVerified) {
-    throw new ApiError(403, 'Complete your face scan and wait for it to be approved before withdrawing commission', undefined, 'FACE_SCAN_REQUIRED')
+  const photos = idPhotosStatus(user)
+  if (photos !== ID_REVIEW.APPROVED) {
+    const message =
+      photos === ID_REVIEW.PENDING
+        ? 'Your identity photos are waiting for review. You can withdraw once they are approved.'
+        : photos === ID_REVIEW.REJECTED
+          ? 'Your identity photos were not approved. Upload 3 new photos before withdrawing commission.'
+          : 'Upload your 3 identity photos before withdrawing commission'
+    throw new ApiError(403, message, undefined, 'ID_PHOTOS_REQUIRED')
   }
+  if (!user.faceVerified) throw new ApiError(403, 'Add your face before withdrawing commission', undefined, 'FACE_SCAN_REQUIRED')
+  if (!isFresh(faceAt)) throw new ApiError(403, 'Check your face first', undefined, 'FACE_CHECK_REQUIRED')
   const address = user.withdrawalWallet?.address
   if (!address) throw new ApiError(400, 'Add a withdrawal wallet first', { address: 'No withdrawal wallet saved' }, 'NO_WALLET')
   const settings = await getSettings()

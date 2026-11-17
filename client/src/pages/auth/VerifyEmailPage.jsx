@@ -7,6 +7,7 @@ import AuthCard from '@/components/auth/AuthCard'
 import { FieldError } from '@/components/ui/field'
 import { Spinner } from '@/components/ui/spinner'
 import OtpInput from '@/components/auth/OtpInput'
+import { useAuth } from '@/hooks/useAuth'
 import { useCountdown } from '@/hooks/useCountdown'
 import { normalizeEmail } from '@/lib/normalize'
 import { resendVerification, verifyEmail } from '@/services/auth.service'
@@ -25,6 +26,7 @@ export default function VerifyEmailPage() {
   // Coming straight from registration the code was just sent
   const [cooldown, setCooldown] = useCountdown(location.state?.emailSent ? 60 : 0)
   const autoResent = useRef(false)
+  const { setUser } = useAuth()
 
   const handleResend = async () => {
     setResending(true)
@@ -55,8 +57,11 @@ export default function VerifyEmailPage() {
     setError('')
     try {
       const res = await verifyEmail(email, value)
-      // On to the face page to save the face, which signs the person in
-      if (res.redirect) return window.location.assign(res.redirect)
+      // Signed in: setting the user lets the guest route move on to the dashboard
+      if (res.user) {
+        toast.success('Your email is verified. Welcome!')
+        return setUser(res.user)
+      }
       navigate('/application-status', { replace: true, state: res })
     } catch (err) {
       setError(err.message)

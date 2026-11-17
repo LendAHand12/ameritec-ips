@@ -67,7 +67,7 @@ function filteredChallenge(j) {
   return out
 }
 
-export function createEngine({ url, tlsDir, allowStub }) {
+export function createEngine({ url, tlsName, tlsDir, allowStub }) {
   let agent = null
   const getAgent = () =>
     (agent ??= new https.Agent({
@@ -87,7 +87,7 @@ export function createEngine({ url, tlsDir, allowStub }) {
     return new Promise((resolve, reject) => {
       const req = https.request(
         new URL(pathname, url),
-        { method, agent: getAgent(), timeout: timeoutMs, headers: body ? { ...headers, 'Content-Length': body.length } : headers },
+        { method, agent: getAgent(), servername: tlsName, timeout: timeoutMs, headers: body ? { ...headers, 'Content-Length': body.length } : headers },
         (res) => {
           const chunks = []
           let size = 0
@@ -156,7 +156,7 @@ export function createEngine({ url, tlsDir, allowStub }) {
         // The test stub says so in its challenge. Outside the test stack it is refused here, at the
         // start of every face check, so no scan is ever sent to it.
         if (!allowStub && isObject(raw) && raw.mode === 'stub') {
-          if (!stubLogged) console.error('face: the engine at FACETEC_URL is the test stub; refused (ALLOW_FACE_STUB is not 1)')
+          if (!stubLogged) console.error('face: the engine at FACE_ENGINE_URL is the test stub; refused (ALLOW_FACE_STUB is not 1)')
           stubLogged = true
           throw new EnvelopeError(503, 'face service unavailable')
         }
@@ -183,16 +183,16 @@ export function createEngine({ url, tlsDir, allowStub }) {
         const refused = r.status === 422 || r.status === 400
         throw new FaceRefusal(
           refused ? 422 : r.status,
-          refused ? 'facetec rejected the FaceScan' : 'facetec busy',
+          refused ? 'the face engine rejected the FaceScan' : 'the face engine is busy',
           identifier(j, 'error', true),
           identifier(j, 'hint', false),
           refused ? 0 : retryAfterS(r.headers['retry-after']),
         )
       }
-      if (r.status !== 200) throw new Error(`facetec: status ${r.status}`)
+      if (r.status !== 200) throw new Error(`face engine: status ${r.status}`)
       const j = parse(r.body)
       const bytes = unb64(j?.template)
-      if (bytes.length === 0 || bytes.length > MAX_TEMPLATE) throw new Error('facetec: template has an unexpected length')
+      if (bytes.length === 0 || bytes.length > MAX_TEMPLATE) throw new Error('face engine: template has an unexpected length')
       const liveness = typeof j.liveness === 'string' ? j.liveness : 'unknown'
       if (liveness !== 'pass') throw new EnvelopeError(422, 'liveness failed')
       return { bytes, liveness, model: modelId(j) }
@@ -201,9 +201,9 @@ export function createEngine({ url, tlsDir, allowStub }) {
     async match(a, b) {
       const body = Buffer.from(JSON.stringify({ a: b64(a), b: b64(b) }))
       const r = await call('POST', '/match', { body, headers: { 'Content-Type': 'application/json' }, timeoutMs: 10000, maxBytes: 1024 })
-      if (r.status !== 200) throw new Error(`facetec: match status ${r.status}`)
+      if (r.status !== 200) throw new Error(`face engine: match status ${r.status}`)
       const s = parse(r.body)?.score
-      if (!(typeof s === 'number' && s >= 0 && s <= 1)) throw new Error('facetec: score out of range')
+      if (!(typeof s === 'number' && s >= 0 && s <= 1)) throw new Error('face engine: score out of range')
       return s
     },
   }

@@ -3,7 +3,7 @@ import Admin from '../models/Admin.js'
 import SupportArticle from '../models/SupportArticle.js'
 import Order from '../models/Order.js'
 import SupportTicket, { TICKET_CATEGORIES, TICKET_STATUS } from '../models/SupportTicket.js'
-import User from '../models/User.js'
+import User, { kycStatusOf } from '../models/User.js'
 import ApiError from '../utils/ApiError.js'
 import { fromCents } from '../utils/money.js'
 import { maskEmail } from '../utils/mask.js'
@@ -17,7 +17,7 @@ const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 const userDto = (u) => (u ? { id: u.id ?? String(u._id), fullName: u.fullName, email: u.email, referralCode: u.referralCode } : null)
 const agentDto = (a) => (a ? { id: a.id ?? String(a._id), fullName: a.fullName } : null)
-const POPULATE_USER = ['user', 'fullName email referralCode status accountStatus']
+const POPULATE_USER = ['user', 'fullName email referralCode status accountStatus faceVerified identity']
 const POPULATE_AGENT = ['assignedTo', 'fullName']
 
 const adminTicketDto = (t) => ({
@@ -56,7 +56,7 @@ async function adminTicketDetail(t) {
           id: t.user.id,
           fullName: t.user.fullName,
           referralCode: t.user.referralCode,
-          kycStatus: t.user.status,
+          kycStatus: kycStatusOf(t.user),
           accountStatus: t.user.accountStatus,
           maskedEmail: maskEmail(t.user.email),
         }

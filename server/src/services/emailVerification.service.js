@@ -111,7 +111,7 @@ export async function sweepUnverifiedUploads() {
       const name = u.identity?.[f]
       if (name) await fs.rm(path.join(env.kyc.dir, path.basename(name)), { force: true })
     }
-    await User.updateOne({ _id: u._id }, { $unset: Object.fromEntries(ID_FILES.map((f) => [`identity.${f}`, 1])) })
+    await User.updateOne({ _id: u._id }, { $unset: Object.fromEntries(ID_FILES.map((f) => [`identity.${f}`, 1])), $set: { 'identity.status': 'none' } })
   }
   return users.length
 }

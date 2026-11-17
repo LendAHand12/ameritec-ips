@@ -1,14 +1,16 @@
 import env from '../config/env.js'
 import Order, { ORDER_STATUS } from '../models/Order.js'
-import User, { ACCOUNT_STATUS, FACE_STATUS, USER_STATUS } from '../models/User.js'
+import User, { ACCOUNT_STATUS, FACE_STATUS, ID_REVIEW, USER_STATUS, hasIdPhotos, idPhotosStatus, kycFilter, kycStatusOf } from '../models/User.js'
 import ApiError from '../utils/ApiError.js'
 import { sendPrivateFile } from '../utils/atRest.js'
 import { ensureApplicationId } from '../utils/applicationId.js'
 import { maskPhone } from '../utils/mask.js'
 import { VI, sendExcel, stamp } from '../utils/excel.js'
-import { sendAccountApprovedEmail, sendAccountRejectedEmail } from '../services/mail.service.js'
+import { sendAccountApprovedEmail, sendAccountRejectedEmail, sendIdentityPhotosRejectedEmail } from '../services/mail.service.js'
+import { removePhotos } from '../services/identity.service.js'
 import { describeAudit, investorOf } from '../services/audit.service.js'
 import { releasePendingCommissions } from '../services/commission.service.js'
+import { forgetFace } from '../face/routes.js'
 import WalletTransaction, { getWalletSummary } from '../models/WalletTransaction.js'
 import { getSettings } from '../models/Setting.js'
 import { roundShares } from '../utils/shares.js'
@@ -26,15 +28,15 @@ const BASE_FILTER = { emailVerified: true, deletedAt: null }
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-function buildFilter({ q, kycStatus, emailStatus, faceStatus, accountStatus, registeredWithin, submittedWithin }) {
+function buildFilter({ q, kycStatus, idStatus, emailStatus, faceStatus, accountStatus, registeredWithin, submittedWithin }) {
   const filter = { ...ALL_USERS }
-  if (faceStatus) filter['face.status'] = faceStatus === 'none' ? { $in: [FACE_STATUS.NONE, null] } : faceStatus
+  // The admin review of the 3 identity photos
+  if (idStatus) filter['identity.status'] = idStatus === ID_REVIEW.NONE ? { $in: [ID_REVIEW.NONE, null] } : idStatus
+  // A face is saved (approved at once) or not
+  if (faceStatus) filter.faceVerified = faceStatus === FACE_STATUS.APPROVED ? true : { $ne: true }
   if (emailStatus) filter.emailVerified = emailStatus === 'verified'
-  // A KYC status only means something once the email is confirmed
-  if (kycStatus) {
-    filter.status = kycStatus
-    filter.emailVerified = true
-  }
+  // A KYC status (complete, incomplete, rejected: User.js kycStatusOf) only means something once the email is confirmed
+  if (kycStatus) Object.assign(filter, kycFilter(kycStatus), { emailVerified: true })
   if (accountStatus) filter.accountStatus = accountStatus
   if (registeredWithin) filter.createdAt = { $gte: new Date(Date.now() - registeredWithin * DAY) }
   if (submittedWithin) filter.emailVerifiedAt = { $gte: new Date(Date.now() - submittedWithin * DAY) }
@@ -63,9 +65,10 @@ const toListItem = (u) => ({
   referredBy: u.referredBy ? { fullName: u.referredBy.fullName, referralCode: u.referredBy.referralCode } : null,
   registeredAt: u.createdAt,
   emailVerified: !!u.emailVerified,
-  faceStatus: u.faceVerified ? FACE_STATUS.APPROVED : (u.face?.status ?? FACE_STATUS.NONE),
+  faceStatus: u.faceVerified ? FACE_STATUS.APPROVED : FACE_STATUS.NONE,
   submittedAt: u.emailVerifiedAt,
-  kycStatus: u.status,
+  kycStatus: kycStatusOf(u),
+  idStatus: idPhotosStatus(u),
   accountStatus: u.accountStatus,
 })
 
@@ -93,24 +96,14 @@ export async function listUsers(req, res) {
 }
 
 export async function getUserStats(req, res) {
-  const [byStatus, locked, unverified, facePending] = await Promise.all([
-    User.aggregate([{ $match: BASE_FILTER }, { $group: { _id: '$status', count: { $sum: 1 } } }]),
+  // KYC: pending = incomplete, approved = complete (User.js kycStatusOf)
+  const [pending, approved, rejected, locked, unverified, photosPending] = await Promise.all([
+    ...[USER_STATUS.PENDING, USER_STATUS.APPROVED, USER_STATUS.REJECTED].map((k) => User.countDocuments({ ...BASE_FILTER, ...kycFilter(k) })),
     User.countDocuments({ ...BASE_FILTER, accountStatus: ACCOUNT_STATUS.LOCKED }),
     User.countDocuments({ ...ALL_USERS, emailVerified: false }),
-    User.countDocuments({ ...BASE_FILTER, 'face.status': FACE_STATUS.PENDING }),
+    User.countDocuments({ ...BASE_FILTER, 'identity.status': ID_REVIEW.PENDING }),
   ])
-  const counts = Object.fromEntries(byStatus.map((s) => [s._id, s.count]))
-  res.json({
-    data: {
-      total: byStatus.reduce((sum, s) => sum + s.count, 0) + unverified,
-      unverified,
-      facePending,
-      pending: counts[USER_STATUS.PENDING] ?? 0,
-      approved: counts[USER_STATUS.APPROVED] ?? 0,
-      rejected: counts[USER_STATUS.REJECTED] ?? 0,
-      locked,
-    },
-  })
+  res.json({ data: { total: pending + approved + rejected + unverified, unverified, pending, approved, rejected, locked, photosPending } })
 }
 
 export async function exportUsers(req, res) {
@@ -147,8 +140,8 @@ export async function exportUsers(req, res) {
       createdAt: u.createdAt,
       emailVerifiedAt: u.emailVerifiedAt,
       emailVerified: VI.yesNo(u.emailVerified),
-      status: VI.kycStatus[u.status] ?? u.status,
-      face: VI.faceStatus[u.faceVerified ? 'approved' : (u.face?.status ?? 'none')],
+      status: VI.kycStatus[kycStatusOf(u)],
+      face: VI.faceStatus[u.faceVerified ? 'approved' : 'none'],
       accountStatus: VI.accountStatus[u.accountStatus] ?? u.accountStatus,
     })),
   })
@@ -227,19 +220,14 @@ export async function getIdentityImage(req, res) {
   await sendPrivateFile(res, env.kyc.dir, filename)
 }
 
-/** An account needs all 3 identity photos (front, back, and the person holding the document) before it can be approved. */
-function assertThreePhotos(user) {
-  const { frontImage, backImage, supportingImage } = user.identity ?? {}
-  if (!frontImage || !backImage || !supportingImage) {
-    throw new ApiError(409, 'All 3 photos are required before this account can be approved: document front, document back, and a photo of the user holding the document.', undefined, 'IDENTITY_PHOTOS_INCOMPLETE')
-  }
-}
-
+/**
+ * Approves the account again after a rejection (an account is approved when it signs up). KYC itself
+ * needs no approval: it is complete with the 3 identity photos and the face (User.js).
+ */
 export async function approveUser(req, res) {
   describeAudit(req, { record: { type: 'user', id: req.params.id } })
   const user = await findUserOrThrow(req.params.id)
-  assertThreePhotos(user)
-  describeAudit(req, { investor: investorOf(user), record: userRecord(user), description: `Identity verification approved for ${user.fullName}`, changes: [{ field: 'KYC status', from: user.status, to: USER_STATUS.APPROVED }] })
+  describeAudit(req, { investor: investorOf(user), record: userRecord(user), description: `Account of ${user.fullName} approved`, changes: [{ field: 'Account', from: user.status, to: USER_STATUS.APPROVED }] })
   if (!user.emailVerified) throw new ApiError(400, 'User has not verified their email yet')
 
   user.status = USER_STATUS.APPROVED
@@ -249,7 +237,7 @@ export async function approveUser(req, res) {
   await user.save()
   // Commissions this user earned (or generated) while unapproved become withdrawable now
   const released = await releasePendingCommissions(user._id)
-  if (released) describeAudit(req, { description: `Identity verification approved for ${user.fullName}; released ${released} pending commission(s)` })
+  if (released) describeAudit(req, { description: `Account of ${user.fullName} approved; released ${released} pending commission(s)` })
 
   sendAccountApprovedEmail(user).catch((err) => console.error('Failed to send approval email:', err.message))
   res.json({ data: user })
@@ -258,7 +246,7 @@ export async function approveUser(req, res) {
 export async function rejectUser(req, res) {
   describeAudit(req, { record: { type: 'user', id: req.params.id } })
   const user = await findUserOrThrow(req.params.id)
-  describeAudit(req, { investor: investorOf(user), record: userRecord(user), description: `Rejected: ${req.body.reason}`, changes: [{ field: 'KYC status', from: user.status, to: USER_STATUS.REJECTED }] })
+  describeAudit(req, { investor: investorOf(user), record: userRecord(user), description: `Rejected: ${req.body.reason}`, changes: [{ field: 'Account', from: user.status, to: USER_STATUS.REJECTED }] })
 
   user.status = USER_STATUS.REJECTED
   user.rejectionReason = req.body.reason
@@ -393,48 +381,55 @@ export async function verifyUserEmail(req, res) {
   res.json({ data: user })
 }
 
-/** Approves the face scan: the account becomes face-verified and commission held back for it is released. */
-export async function approveFace(req, res) {
+/**
+ * Deletes the user's saved face (Face ID): their KYC is incomplete again until they add one, which is
+ * compared with every other account's like any new face. For a face saved on the wrong account.
+ */
+export async function deleteFace(req, res) {
   describeAudit(req, { record: { type: 'user', id: req.params.id } })
-  const user = await findUserOrThrow(req.params.id)
-  assertThreePhotos(user)
-  if (user.face?.status !== FACE_STATUS.PENDING) throw new ApiError(409, 'There is no face scan waiting for review')
+  const user = await findUserOrThrow(req.params.id, { allowDeleted: true })
+  const deleted = await forgetFace(user._id)
+  if (!deleted && !user.faceVerified) throw new ApiError(409, 'This user has no Face ID to delete', undefined, 'NO_FACE')
   describeAudit(req, {
     investor: investorOf(user),
     record: userRecord(user),
-    description: `Face scan of ${user.fullName} approved`,
-    changes: [{ field: 'Face scan', from: user.face.status, to: FACE_STATUS.APPROVED }],
+    description: `Face ID of ${user.fullName} deleted${req.body.reason ? `: ${req.body.reason}` : ''}`,
+    changes: [{ field: 'Face ID', from: 'Saved', to: 'Not added' }],
   })
+  res.json({ data: await User.findById(user._id) })
+}
 
-  user.face.status = FACE_STATUS.APPROVED
-  user.face.reviewedAt = new Date()
-  user.face.reviewedBy = req.admin._id
-  user.face.rejectionReason = undefined
-  user.faceVerified = true
+/** Approves the 3 identity photos waiting for review: with the face saved, KYC is complete and held commission is released. */
+export async function approveIdentity(req, res) {
+  describeAudit(req, { record: { type: 'user', id: req.params.id } })
+  const user = await findUserOrThrow(req.params.id)
+  if (idPhotosStatus(user) !== ID_REVIEW.PENDING || !hasIdPhotos(user)) throw new ApiError(409, 'There are no identity photos waiting for review', undefined, 'NO_PHOTOS_TO_REVIEW')
+  user.identity.status = ID_REVIEW.APPROVED
+  user.identity.reviewedAt = new Date()
+  user.identity.reviewedBy = req.admin._id
+  user.identity.rejectionReason = undefined
   await user.save()
-  // Referrers' commission from this user's purchases was waiting for exactly this
+  describeAudit(req, { investor: investorOf(user), record: userRecord(user), description: `Identity photos of ${user.fullName} approved`, changes: [{ field: 'Identity photos', from: ID_REVIEW.PENDING, to: ID_REVIEW.APPROVED }] })
+  // Referrers' commission from this user's purchases was waiting for their KYC
   const released = await releasePendingCommissions(user._id)
-  if (released) describeAudit(req, { description: `Face scan of ${user.fullName} approved; released ${released} pending commission(s)` })
+  if (released) describeAudit(req, { description: `Identity photos of ${user.fullName} approved; released ${released} pending commission(s)` })
   res.json({ data: user })
 }
 
-export async function rejectFace(req, res) {
+/** Rejects the 3 identity photos: they are removed, and the user uploads 3 new ones, which go to review again. */
+export async function rejectIdentity(req, res) {
   describeAudit(req, { record: { type: 'user', id: req.params.id } })
   const user = await findUserOrThrow(req.params.id)
-  if (user.face?.status !== FACE_STATUS.PENDING) throw new ApiError(409, 'There is no face scan waiting for review')
-  describeAudit(req, {
-    investor: investorOf(user),
-    record: userRecord(user),
-    description: `Face scan of ${user.fullName} rejected: ${req.body.reason}`,
-    changes: [{ field: 'Face scan', from: user.face.status, to: FACE_STATUS.REJECTED }],
-  })
-
-  user.face.status = FACE_STATUS.REJECTED
-  user.face.reviewedAt = new Date()
-  user.face.reviewedBy = req.admin._id
-  user.face.rejectionReason = req.body.reason
-  user.faceVerified = false
+  const from = idPhotosStatus(user)
+  if (from !== ID_REVIEW.PENDING && from !== ID_REVIEW.APPROVED) throw new ApiError(409, 'There are no identity photos to reject', undefined, 'NO_PHOTOS_TO_REVIEW')
+  await removePhotos(user)
+  user.identity.status = ID_REVIEW.REJECTED
+  user.identity.reviewedAt = new Date()
+  user.identity.reviewedBy = req.admin._id
+  user.identity.rejectionReason = req.body.reason
   await user.save()
+  describeAudit(req, { investor: investorOf(user), record: userRecord(user), description: `Identity photos of ${user.fullName} rejected: ${req.body.reason}`, changes: [{ field: 'Identity photos', from, to: ID_REVIEW.REJECTED }] })
+  sendIdentityPhotosRejectedEmail(user, req.body.reason).catch((err) => console.error('Failed to send identity photos rejection email:', err.message))
   res.json({ data: user })
 }
 
@@ -449,7 +444,7 @@ export async function getUserNetwork(req, res) {
   let parents = [root._id]
   for (let level = 1; level <= NETWORK_LEVELS && parents.length && members.length < NETWORK_MAX_MEMBERS; level++) {
     const rows = await User.find({ referredBy: { $in: parents }, deletedAt: null })
-      .select('fullName referralCode referredBy createdAt status accountStatus emailVerified faceVerified face.status')
+      .select('fullName referralCode referredBy createdAt status accountStatus emailVerified faceVerified identity')
       .sort({ createdAt: -1 })
       .limit(NETWORK_MAX_MEMBERS - members.length)
       .lean()
@@ -485,10 +480,10 @@ export async function getUserNetwork(req, res) {
     fullName: m.fullName,
     referralCode: m.referralCode,
     joinedAt: m.createdAt,
-    kycStatus: m.status,
+    kycStatus: kycStatusOf(m),
     accountStatus: m.accountStatus,
     emailVerified: !!m.emailVerified,
-    faceStatus: m.faceVerified ? FACE_STATUS.APPROVED : (m.face?.status ?? FACE_STATUS.NONE),
+    faceStatus: m.faceVerified ? FACE_STATUS.APPROVED : FACE_STATUS.NONE,
     purchases: bought[String(m._id)]?.count ?? 0,
     purchased: (bought[String(m._id)]?.cents ?? 0) / 100,
     commission: m.level === 1 ? { available: (earned[String(m._id)]?.available ?? 0) / 100, pending: (earned[String(m._id)]?.pending ?? 0) / 100 } : null,

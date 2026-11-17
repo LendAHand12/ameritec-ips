@@ -1,36 +1,25 @@
 # The IPS web app: the React site (Vite) with the face page (public/verify, from facetec) and the
-# files it loads: the face SDK, the envelope bundle and the MediaPipe face detector. Built from the
-# repo root; the files it may see are listed in Dockerfile.dockerignore next to this file. Lint
-# fails the build.
+# files it loads: the face SDK and the MediaPipe face detector (the face project's
+# ameritec-face-assets image), and the envelope bundle. Built from the repo root; the files it may
+# see are listed in Dockerfile.dockerignore next to this file. Lint fails the build.
 ARG BASE=node:24-alpine@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1
+# The face project's assets image (AmeritecFace: docker compose build assets)
+ARG FACE_ASSETS=ameritec-face-assets:latest
 # Every FROM below is BASE, pinned by digest above; hadolint does not read the argument (DL3006).
 # hadolint global ignore=DL3006
 
-# The face SDK, built from its lock file (exact versions and integrity hashes).
-FROM ${BASE} AS sdk
-WORKDIR /sdk
-COPY ai-engine/packages/face-sdk/package.json ai-engine/packages/face-sdk/package-lock.json ./
-RUN npm ci --no-audit --no-fund
-COPY ai-engine/packages/face-sdk/ ./
-RUN npm run build
+FROM ${FACE_ASSETS} AS face-assets
 
 # The envelope (server/src/face/envelope.js, facetec's envelope.mjs) as one browser module with
-# its wasm fallbacks, bundled by the esbuild the SDK lock pins. mldsa-wasm imports node's "module"
+# its wasm fallbacks, bundled by the esbuild its lock pins. mldsa-wasm imports node's "module"
 # in a branch that only runs under Node, so it stays out.
-FROM sdk AS crypto
+FROM ${BASE} AS crypto
 WORKDIR /crypto
 COPY client/crypto/package.json client/crypto/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY server/src/face/envelope.js ./envelope.mjs
-RUN /sdk/node_modules/.bin/esbuild envelope.mjs --bundle --format=esm \
+RUN node_modules/.bin/esbuild envelope.mjs --bundle --format=esm \
       --platform=browser --target=es2022 --external:module --outfile=envelope.js
-
-# The MediaPipe face detector the face page draws the face outline with, fetched by its script,
-# which checks every file's size and sha256 against its pins.
-FROM ${BASE} AS vendor
-RUN apk add --no-cache bash=5.3.9-r1 curl=8.23.0-r0
-COPY ai-engine/apps/vendor/fetch.sh /vendor/fetch.sh
-RUN bash /vendor/fetch.sh
 
 FROM ${BASE} AS build
 WORKDIR /app/client
@@ -42,9 +31,9 @@ COPY client/ ./
 # The face page's font: Inter, the site's own (@fontsource-variable/inter)
 RUN mkdir -p public/fonts && cp node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2 public/fonts/
 # The bundles only: a source map would hand anyone the SDK's source.
-COPY --from=sdk /sdk/dist/index.js ./public/sdk/
+COPY --from=face-assets /sdk/index.js ./public/sdk/
 COPY --from=crypto /crypto/envelope.js ./public/crypto/
-COPY --from=vendor /vendor/mediapipe ./public/vendor/mediapipe
+COPY --from=face-assets /vendor/mediapipe ./public/vendor/mediapipe
 RUN npm run lint && npm run build
 
 # The static site alone (scripts/test/web.sh checks it)
@@ -81,7 +70,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade 
 COPY --from=openssl /usr/local/lib/libssl.so.3 /usr/local/lib/libcrypto.so.3 /usr/local/lib/
 COPY --from=openssl /usr/local/bin/openssl /usr/local/bin/openssl
 COPY --from=openssl /usr/local/ssl/openssl.cnf /usr/local/ssl/openssl.cnf
-RUN ldconfig && openssl version | grep -q '^OpenSSL 3\.5\.9 ' \
+# /usr/local/lib ahead of the arch directory: on arm64, aarch64-linux-gnu.conf sorts before
+# libc.conf, so Debian's libssl would win.
+RUN echo /usr/local/lib > /etc/ld.so.conf.d/00-openssl.conf \
+    && ldconfig && openssl version | grep -q '^OpenSSL 3\.5\.9 ' \
     && ldd "$(command -v nginx)" | grep -q 'libssl.so.3 => /usr/local/lib/libssl.so.3' \
     && ldd "$(command -v nginx)" | grep -q 'libcrypto.so.3 => /usr/local/lib/libcrypto.so.3' \
     && find / -xdev -perm /6000 -type f -exec chmod a-s {} +

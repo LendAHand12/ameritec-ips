@@ -13,8 +13,10 @@ const redirectFacePage = (req, res, next) => {
 }
 const facePage = {
   name: 'face-page',
-  configureServer: (server) => server.middlewares.use(redirectFacePage),
-  configurePreviewServer: (server) => server.middlewares.use(redirectFacePage),
+  // Braces: a function returned from these hooks is run by Vite as a post hook, and use() returns
+  // the middleware stack, itself a function
+  configureServer: (server) => { server.middlewares.use(redirectFacePage) },
+  configurePreviewServer: (server) => { server.middlewares.use(redirectFacePage) },
 }
 
 // https://vite.dev/config/

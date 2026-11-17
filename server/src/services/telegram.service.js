@@ -23,6 +23,18 @@ export async function notifyAdminsTelegram(text) {
 
 const REVIEW_URL = () => `${env.clientUrl}/admin/transactions?status=pending_review`
 
+/** A face being saved matched the face already saved on another account: it was refused. */
+export function notifyFaceInUse(user, other) {
+  return notifyAdminsTelegram(
+    [
+      '⚠️ <b>Same face on two accounts</b>',
+      `Refused for: ${esc(user?.fullName)} (${esc(user?.email)})`,
+      `Already saved on: ${esc(other?.fullName)} (${esc(other?.email)})`,
+      `Review: ${env.clientUrl}/admin/users`,
+    ].join('\n'),
+  )
+}
+
 /** A user asked to withdraw commission: an admin has to send the USDT and mark it paid. */
 export function notifyWithdrawalRequested(withdrawal, user) {
   const lines = [

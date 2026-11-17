@@ -1,7 +1,7 @@
 // The browser's side, in Chromium through the public proxy (scripts/test/ui.sh):
 //   the proxy over TLS 1.3 with X25519MLKEM768, as Chromium's own security record says;
-//   the face page saving a face from a fake camera, its scan sealed, and the site signing the person in;
-//   the login page sending its call sealed and handing over to the face page, verify only.
+//   the face page saving the face of a signed-in account from a fake camera, its scan sealed;
+//   the login page sending its call sealed and signing in with the password, no face check.
 // The fake camera shows face.png (AI-generated, from facetec's UI gate) on a 640x480 frame.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { chromium } from 'playwright'
@@ -86,7 +86,7 @@ const browser = await chromium.launch({
   await page.context().close()
 }
 
-// 2. The face page saves the face of an account at its face step, then the site signs it in
+// 2. The face page saves the face of a signed-in account (Account & Security, "Add my face")
 {
   const ctx = await browser.newContext()
   await ctx.addCookies([{ name: 'token', value: process.env.TOKEN, domain: 'proxy', path: '/', httpOnly: true, secure: true, sameSite: 'Lax' }])
@@ -135,11 +135,11 @@ const browser = await chromium.launch({
   await page.locator('#primary').click().catch(() => {})
   const home = await page.waitForURL((u) => u.pathname === '/dashboard', { timeout: 20000 }).then(() => true, () => false)
   const me = await page.evaluate(() => fetch('/api/auth/me').then((r) => r.status, () => 0))
-  check('then the dashboard, signed in', home && me === 200, `${page.url()} /api/auth/me ${me}`)
+  check('then back to the site, still signed in', home && me === 200, `${page.url()} /api/auth/me ${me}`)
   await ctx.close()
 }
 
-// 3. The login page: its call sealed, then the face page, verify only
+// 3. The login page: its call sealed, the password signs in, no face check
 {
   const ctx = await browser.newContext()
   const page = await ctx.newPage()
@@ -150,12 +150,13 @@ const browser = await chromium.launch({
   })
   await page.goto(`${BASE}/login`, { waitUntil: 'load' })
   await page.locator('#identifier').fill(process.env.EMAIL)
-  await page.getByRole('button', { name: 'Continue to face check' }).click()
-  const atFace = await page.waitForURL((u) => u.pathname === '/verify/index.html', { timeout: 20000 }).then(() => true, () => false)
+  await page.locator('#password').fill(process.env.PASSWORD)
+  await page.getByRole('button', { name: 'Sign In' }).click()
+  const home = await page.waitForURL((u) => u.pathname === '/dashboard', { timeout: 20000 }).then(() => true, () => false)
   const login = calls.find((c) => c.path === '/api/auth/login')
   check('login page: the call went sealed', login?.type === WIRE && calls.some((c) => c.path === '/api/sealed/session'), calls.map((c) => `${c.path} ${c.type}`).join(', '))
-  const s = await page.evaluate(() => fetch('/auth/session', { cache: 'no-store' }).then((r) => r.json(), () => null))
-  check('login page: then the face page, verify only', atFace && s?.verify_only === true, `${page.url()} verify_only=${s?.verify_only}`)
+  const me = await page.evaluate(() => fetch('/api/auth/me').then((r) => r.status, () => 0))
+  check('login page: the password signs in, straight to the dashboard', home && me === 200, `${page.url()} /api/auth/me ${me}`)
   await ctx.close()
 }
 

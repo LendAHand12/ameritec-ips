@@ -7,11 +7,10 @@
 //   GET    /v1/result/:id    signed headers in, the stored result sealed out, only to the key that made it
 //   GET    /v1/account       signed headers in, sealed {enrolled, enrolled_at, expires_at, reason} out
 //   DELETE /v1/account/face  signed headers and the CSRF token in, sealed {deleted} out
-//   GET    /v1/health        signed headers in, sealed {status, kem, sig, facetec, db, threshold} out
+//   GET    /v1/health        signed headers in, sealed {status, kem, sig, engine, db, threshold} out
 //   GET    /gateway-keys     the server's two public keys, which the pages pin
-// The caller is an IPS session, or a sign-in at its face step: FACE_PENDING may only verify the saved
-// face, FACE_ENROL may also save the first one. Past MAX_IN_FLIGHT requests (health aside) the next
-// one gets 503 BUSY with Retry-After at once. Stored templates are signed with the server's ML-DSA-44
+// The caller is a signed-in IPS session: it saves its face from Account & Security, and checks it
+// before withdrawing commission. Past MAX_IN_FLIGHT requests (health aside) the next one gets 503 BUSY with Retry-After at once. Stored templates are signed with the server's ML-DSA-44
 // key and encrypted with the storage key; subjects are stored as HMAC(storage key, subject).
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'crypto'
 import express from 'express'
@@ -22,6 +21,7 @@ import { SESSION_COOKIE, protect } from '../middlewares/auth.js'
 import { FaceAttempt, FaceEvent, FaceNonce, FaceResult, FaceTemplate } from '../models/Face.js'
 import User, { ACCOUNT_STATUS, FACE_STATUS, USER_STATUS } from '../models/User.js'
 import { releasePendingCommissions } from '../services/commission.service.js'
+import { notifyFaceInUse } from '../services/telegram.service.js'
 import { TOKEN_PURPOSE } from '../utils/tokens.js'
 import { FaceRefusal, countsAgainstLockout, createEngine } from './engine.js'
 import { facePassCookie, isFresh } from './facePass.js'
@@ -40,6 +40,7 @@ import {
   parseWire,
   sealResponse,
   sha256,
+  templateEntry,
   templateFromRecord,
   templateRecord,
 } from './envelope-server.js'
@@ -62,7 +63,7 @@ export async function initFace() {
   keys = await loadKeys(env.face.keyDir)
   initAtRest(keys.storageKey)
   passKey = Buffer.from(env.face.passKey, 'hex')
-  engine = createEngine({ url: env.face.engineUrl, tlsDir: env.face.tlsDir, allowStub: env.face.allowStub })
+  engine = createEngine({ url: env.face.engineUrl, tlsName: env.face.engineTlsName, tlsDir: env.face.tlsDir, allowStub: env.face.allowStub })
   console.log(`face: keys loaded, engine ${(await engine.health()) || 'unreachable'}`)
 }
 
@@ -87,12 +88,7 @@ export function sameCsrf(req) {
   return got.length === want.length && timingSafeEqual(got, want)
 }
 
-const FACE_STEPS = [TOKEN_PURPOSE.SESSION, TOKEN_PURPOSE.FACE_PENDING, TOKEN_PURPOSE.FACE_ENROL]
-
-/**
- * The session cookie's claims and its user: an IPS session (with every check protect makes) or a
- * sign-in at its face step. null when there is none.
- */
+/** The session cookie's claims and its user, with every check protect makes; null when there is none. */
 export async function faceSession(req, res) {
   let claims
   try {
@@ -100,36 +96,128 @@ export async function faceSession(req, res) {
   } catch {
     return null
   }
-  if (!FACE_STEPS.includes(claims.purpose)) return null
-  if (claims.purpose === TOKEN_PURPOSE.SESSION) {
-    try {
-      await protect(req, res, () => {})
-    } catch {
-      return null
-    }
-    return { ...claims, user: req.user }
+  if (claims.purpose !== TOKEN_PURPOSE.SESSION) return null
+  try {
+    await protect(req, res, () => {})
+  } catch {
+    return null
   }
-  const user = await User.findById(claims.sub)
-  return user && !user.deletedAt ? { ...claims, user } : null
+  return { ...claims, user: req.user }
 }
 
-// What a sign-in at its face step may call; an IPS session may call every route
-const STEP_ROUTES = {
-  [TOKEN_PURPOSE.FACE_PENDING]: new Set(['session', 'verify', 'account']),
-  [TOKEN_PURPOSE.FACE_ENROL]: new Set(['session', 'enroll', 'verify', 'account']),
-}
-
-/** The caller of a face route; 401 SESSION_EXPIRED without a session, 403 for a route its step may not call. */
-async function caller(req, res, route) {
+/** The caller of a face route; 401 SESSION_EXPIRED without a session. */
+async function caller(req, res) {
   const s = await faceSession(req, res)
   if (!s) throw new EnvelopeError(401, 'SESSION_EXPIRED')
-  if (STEP_ROUTES[s.purpose] && !STEP_ROUTES[s.purpose].has(route)) throw new EnvelopeError(403, 'FACE_CHECK_FIRST')
-  return {
-    subject: String(s.user._id),
-    admin: false,
-    faceFresh: s.purpose === TOKEN_PURPOSE.SESSION && isFresh(s.fa),
-    pending: s.purpose === TOKEN_PURPOSE.FACE_PENDING,
+  return { subject: String(s.user._id), admin: false, faceFresh: isFresh(s.fa) }
+}
+
+/** Whether this account has a face saved with this face check that still counts. */
+export async function hasFace(subject) {
+  const t = await FaceTemplate.findOne({ subjectKey: subjectKey(String(subject)) }).select('renewedAt modelVersion')
+  return Boolean(t) && !stale(t, await engine.currentModel())
+}
+
+/** Of these accounts, the ones with a face saved with this face check (any, current or not). */
+export async function withSavedFace(subjects) {
+  const byKey = new Map(subjects.map((s) => [subjectKey(String(s)).toString('hex'), String(s)]))
+  const rows = await FaceTemplate.find({ subjectKey: { $in: [...byKey.keys()].map((k) => Buffer.from(k, 'hex')) } }).select('subjectKey')
+  return new Set(rows.map((r) => byKey.get(buf(r.subjectKey).toString('hex'))))
+}
+
+// The engine's template encoding (face-engine app.py encode): 512 little-endian float32 of unit length
+const VECTOR_BYTES = 2048
+
+/** The engine's /match score, worked out here for its own templates: cosine similarity, below 0 as 0. */
+async function similarity(a, b) {
+  if (a.length !== VECTOR_BYTES || b.length !== VECTOR_BYTES) return engine.match(a, b)
+  const x = new DataView(a.buffer, a.byteOffset, a.length)
+  const y = new DataView(b.buffer, b.byteOffset, b.length)
+  let dot = 0
+  let nx = 0
+  let ny = 0
+  for (let i = 0; i < VECTOR_BYTES; i += 4) {
+    const p = x.getFloat32(i, true)
+    const q = y.getFloat32(i, true)
+    dot += p * q
+    nx += p * p
+    ny += q * q
   }
+  return nx && ny ? Math.max(0, Math.min(1, dot / Math.sqrt(nx * ny))) : 0
+}
+
+/** The saved faces matching filter, each opened and its signature and owner checked: { subject, template, model }. */
+async function* savedFaces(filter = {}) {
+  const rows = FaceTemplate.find(filter).select('subjectKey iv ciphertext tag modelVersion').cursor()
+  for await (const row of rows) {
+    const key = buf(row.subjectKey)
+    const rec = decryptAtRest(key, row)
+    let entry
+    try {
+      entry = await templateEntry(rec, keys.sigPub)
+    } catch {
+      continue
+    } finally {
+      rec.fill(0)
+    }
+    if (subjectKey(String(entry.subject)).equals(key)) yield { subject: String(entry.subject), template: entry.template, model: row.modelVersion }
+  }
+}
+
+// Templates from different models do not compare
+const sameModel = (a, b) => !a || !b || a === b
+
+/**
+ * Another account whose saved face matches tpl (same model, at the match threshold): one person,
+ * one account. { subject, score } or null.
+ */
+export async function sameFaceElsewhere(tpl, skey, model) {
+  for await (const face of savedFaces({ subjectKey: { $ne: skey } })) {
+    const score = sameModel(face.model, model) ? await similarity(face.template, tpl) : 0
+    face.template.fill(0)
+    if (score >= env.face.matchThreshold) return { subject: face.subject, score }
+  }
+  return null
+}
+
+/** Every pair of accounts whose saved faces match, for the admins (scripts/findDuplicateFaces.js). */
+export async function findDuplicateFaces() {
+  const faces = []
+  for await (const face of savedFaces()) faces.push(face)
+  const pairs = []
+  for (let i = 0; i < faces.length; i++) {
+    for (let j = i + 1; j < faces.length; j++) {
+      if (!sameModel(faces[i].model, faces[j].model)) continue
+      const score = await similarity(faces[i].template, faces[j].template)
+      if (score >= env.face.matchThreshold) pairs.push({ a: faces[i].subject, b: faces[j].subject, score })
+    }
+  }
+  for (const f of faces) f.template.fill(0)
+  return pairs
+}
+
+// Saving faces one at a time in this process: two accounts saving the same face at once cannot
+// both pass the check before either is stored
+let saving = Promise.resolve()
+const oneAtATime = (fn) => {
+  const run = saving.then(fn, fn)
+  saving = run.catch(() => {})
+  return run
+}
+
+/**
+ * Deletes an account's saved face and its results and attempts. The face half of KYC goes with it
+ * (commission already released stays). Returns whether a face was saved.
+ */
+export async function forgetFace(subject) {
+  const skey = subjectKey(String(subject))
+  const deleted = (await FaceTemplate.deleteOne({ subjectKey: skey })).deletedCount > 0
+  await Promise.all([
+    FaceResult.deleteMany({ subjectKey: skey }),
+    FaceAttempt.deleteMany({ subjectKey: skey }),
+    User.updateOne({ _id: subject }, { $set: { faceVerified: false, face: { status: FACE_STATUS.NONE } } }),
+  ])
+  return deleted
 }
 
 /** Why a saved face no longer counts, or null. */
@@ -137,12 +225,6 @@ function stale(t, model) {
   if (t.renewedAt.getTime() / 1000 + env.face.templateTtlDays * 86400 <= now()) return 'expired'
   if (model && t.modelVersion && model !== t.modelVersion) return 'model_changed'
   return null
-}
-
-/** Whether this account has a saved face that still counts (sign-in: verify it, or save one first). */
-export async function hasFace(subject) {
-  const t = await FaceTemplate.findOne({ subjectKey: subjectKey(subject) }).select('renewedAt modelVersion')
-  return Boolean(t) && !stale(t, await engine.currentModel())
 }
 
 /** The server's keys, loaded by initFace. */
@@ -291,7 +373,7 @@ router.get('/gateway-keys', (req, res) => {
 
 // The challenge is fetched before the nonce, so a failure costs no row
 router.post('/v1/session', admission, ...bodies, async (req, res) => {
-  await caller(req, res, 'session')
+  await caller(req, res)
   const { envelope, ciphertext } = envelopeOf(req)
   const o = await openRequest(envelope, keys.kemPriv, (m) => checkManifest(m, 'session', now(), env.face.nonceTtlSeconds), ciphertext)
   const m = o.manifestJson
@@ -304,7 +386,7 @@ router.post('/v1/session', admission, ...bodies, async (req, res) => {
 /** POST /v1/enroll and /v1/verify share everything up to the matcher. */
 const sealed = (op) => async (req, res) => {
   const act = req.act
-  const who = await caller(req, res, op)
+  const who = await caller(req, res)
   act.actor = subjectKey(who.subject)
   const { envelope, ciphertext } = envelopeOf(req)
   const o = await openRequest(
@@ -367,21 +449,35 @@ const sealed = (op) => async (req, res) => {
       const sealedRec = encryptAtRest(skey, rec)
       rec.fill(0)
       const at = new Date()
-      await FaceTemplate.updateOne(
-        { subjectKey: skey },
-        { $set: { lastEnrolledBy: o.sigPk, ...sealedRec, modelVersion: model, enrolledAt: at, renewedAt: at } },
-        { upsert: true },
-      )
+      // One person, one account: a face already saved on another account is refused, and the admins told
+      await oneAtATime(async () => {
+        const matchStart = Date.now()
+        const other = await sameFaceElsewhere(tpl, skey, model)
+        act.modelMs += Date.now() - matchStart
+        if (other) {
+          act.outcome = 'in_use'
+          const [user, owner] = await Promise.all([User.findById(subject).select('fullName email'), User.findById(other.subject).select('fullName email')])
+          notifyFaceInUse(user, owner).catch(() => {})
+          throw new FaceRefusal(409, 'this face is saved on another account', 'FACE_IN_USE')
+        }
+        await FaceTemplate.updateOne(
+          { subjectKey: skey },
+          { $set: { lastEnrolledBy: o.sigPk, ...sealedRec, modelVersion: model, enrolledAt: at, renewedAt: at } },
+          { upsert: true },
+        )
+      })
       body = { subject, enrolled: true, liveness: ft.liveness, template_id: templateId }
       passId = templateId
       act.outcome = 'enrolled'
-      // The face step of KYC: a face saved with its liveness check passed approves it (no image is kept)
-      // A locked or rejected account keeps its status: a new face approves nothing and releases nothing there
+      // The face half of KYC, complete only through this face check: a face saved with its liveness
+      // check passed is approved at once (no image is kept, so there is nothing for anyone to review).
+      // A locked or rejected account keeps its status: a new face approves nothing and releases nothing there.
       if (who.subject === subject) {
         const r = await User.updateOne(
-          { _id: subject, accountStatus: { $ne: ACCOUNT_STATUS.LOCKED }, status: { $ne: USER_STATUS.REJECTED }, 'face.status': { $ne: FACE_STATUS.REJECTED } },
+          { _id: subject, accountStatus: { $ne: ACCOUNT_STATUS.LOCKED }, status: { $ne: USER_STATUS.REJECTED } },
           { $set: { faceVerified: true, face: { status: FACE_STATUS.APPROVED, submittedAt: at, reviewedAt: at } } },
         )
+        // Commission held for this buyer's KYC is released once the identity photos are there too
         if (r.modifiedCount) await releasePendingCommissions(subject)
       }
     } else {
@@ -424,7 +520,7 @@ router.post('/v1/enroll', admission, activity('enroll'), ...bodies, sealed('enro
 router.post('/v1/verify', admission, activity('verify'), ...bodies, sealed('verify'))
 
 router.get('/v1/result/:id', admission, async (req, res) => {
-  const who = await caller(req, res, 'result')
+  const who = await caller(req, res)
   const { manifest: m, sigPk } = await openSignedHeaders(req.headers, 'result', now(), env.face.nonceTtlSeconds)
   if (m.result_id !== req.params.id) throw new EnvelopeError(400, 'manifest: result_id does not match the path')
   await consume(m, sigPk)
@@ -445,19 +541,16 @@ router.get('/v1/result/:id', admission, async (req, res) => {
 })
 
 router.get('/v1/account', admission, async (req, res) => {
-  const who = await caller(req, res, 'account')
+  const who = await caller(req, res)
   const { manifest: m } = await openSignedHeaders(req.headers, 'account', now(), env.face.nonceTtlSeconds)
   const out = { enrolled: false, enrolled_at: null, expires_at: null, reason: null }
   const t = await FaceTemplate.findOne({ subjectKey: subjectKey(who.subject) }).select('enrolledAt renewedAt modelVersion')
   if (t) {
     const why = stale(t, await engine.currentModel())
     out.enrolled = why === null
-    // A pending sign-in reads only whether a face is saved, without its dates
-    if (!who.pending) {
-      out.enrolled_at = Math.floor(t.enrolledAt.getTime() / 1000)
-      out.expires_at = Math.floor(t.renewedAt.getTime() / 1000) + env.face.templateTtlDays * 86400
-      if (why) out.reason = why
-    }
+    out.enrolled_at = Math.floor(t.enrolledAt.getTime() / 1000)
+    out.expires_at = Math.floor(t.renewedAt.getTime() / 1000) + env.face.templateTtlDays * 86400
+    if (why) out.reason = why
   }
   res.set('Cache-Control', 'no-store')
   await sealReply(res, 200, m, 'account', out)
@@ -465,7 +558,7 @@ router.get('/v1/account', admission, async (req, res) => {
 
 // Sent again it deletes nothing more
 router.delete('/v1/account/face', admission, activity('forget_face'), async (req, res) => {
-  const who = await caller(req, res, 'forget_face')
+  const who = await caller(req, res)
   if (!sameCsrf(req)) throw new EnvelopeError(403, 'CSRF')
   const skey = subjectKey(who.subject)
   req.act.actor = req.act.subject = skey
@@ -474,15 +567,14 @@ router.delete('/v1/account/face', admission, activity('forget_face'), async (req
   if (!who.admin && !who.faceFresh && t && !stale(t, await engine.currentModel())) {
     throw new EnvelopeError(403, 'FACE_CHECK_REQUIRED')
   }
-  const deleted = (await FaceTemplate.deleteOne({ subjectKey: skey })).deletedCount > 0
-  await Promise.all([FaceResult.deleteMany({ subjectKey: skey }), FaceAttempt.deleteMany({ subjectKey: skey })])
+  const deleted = await forgetFace(who.subject)
   req.act.outcome = deleted ? 'deleted' : 'none'
   res.set('Cache-Control', 'no-store')
   await sealReply(res, 200, m, 'forget_face', { deleted })
 })
 
 // One probe of the database and the engine serves every health call for 2 seconds
-const probe = { at: 0, dbOk: false, facetec: '' }
+const probe = { at: 0, dbOk: false, engine: '' }
 router.get('/v1/health', async (req, res) => {
   const { manifest: m } = await openSignedHeaders(req.headers, 'health', now(), env.face.nonceTtlSeconds)
   if (Date.now() - probe.at >= 2000) {
@@ -493,9 +585,9 @@ router.get('/v1/health', async (req, res) => {
         () => true,
         () => false,
       )
-    probe.facetec = await engine.health()
+    probe.engine = await engine.health()
   }
-  const ok = probe.dbOk && probe.facetec !== '' && probe.facetec !== 'stub-refused'
+  const ok = probe.dbOk && probe.engine !== '' && probe.engine !== 'stub-refused'
   // Status only: anyone can sign a health call, so the engine, database and match threshold stay out
   await sealReply(res, ok ? 200 : 503, m, 'health', { status: ok ? 'ok' : 'degraded', kem: 'ML-KEM-768', sig: 'ML-DSA-44' })
 })

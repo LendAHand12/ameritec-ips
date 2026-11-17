@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # The IPS test script: builds the images, starts the test stack (facetec-stub in place of the face
 # engine), runs every check, then stops and removes the stack and its volumes, pass or fail.
+# The face project's stub and assets images must be built first (AmeritecFace: docker compose
+# --profile stub build).
 #   bash scripts/test.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -9,6 +11,10 @@ export COMPOSE_PROJECT_NAME=ips-test
 export MSYS_NO_PATHCONV=1
 compose() { docker compose -f docker-compose.yml -f docker-compose.test.yml "$@"; }
 step() { echo "$(date +%H:%M:%S) $*"; }
+for image in "${FACE_STUB:-ameritec-face-stub:latest}" "${FACE_ASSETS:-ameritec-face-assets:latest}"; do
+  docker image inspect "$image" >/dev/null 2>&1 \
+    || { echo "no image $image: build the face project first (cd ../AmeritecFace && docker compose --profile stub build)" >&2; exit 1; }
+done
 # A check in the server image, with server/test mounted next to its code, calling the site through
 # the public proxy as a browser does (TLS 1.3, X25519MLKEM768, the stack's public CA)
 in_server() {
@@ -45,13 +51,13 @@ step "5/11 face routes, through the proxy"
 run in_server test/face-stack.mjs
 step "6/11 sealed API calls"
 run in_server test/sealed-stack.mjs
-step "7/11 sign-up and sign-in with the face (through the sealed calls)"
+step "7/11 sign-up and sign-in with the password; the face added later, checked before a withdrawal"
 run in_server test/signin-stack.mjs
 step "8/11 data at rest"
 run in_server test/atrest-stack.mjs
 step "9/11 web app: lint, build, the face page and its files"
 run bash scripts/test/web.sh
-step "10/11 in Chromium through the proxy: TLS, the face page, the login page"
+step "10/11 in Chromium through the proxy: TLS, adding the face, the login page"
 run bash scripts/test/ui.sh
 step "11/11 the server's log after every check: no email address, no client address"
 logged=$(compose logs --no-color server 2>&1 | grep -E '@test\.invalid|(^|[^0-9.])(172|192\.168|10)\.[0-9]+\.[0-9]+\.[0-9]+' | head -3 || true)

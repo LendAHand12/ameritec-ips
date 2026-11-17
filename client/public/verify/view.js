@@ -113,6 +113,7 @@ const OUTCOMES = {
   consent: ['One thing<br><em>before we go on.</em>', 'We need your agreement to use a face template for your account before a check can run.', 'Review and agree'],
   notenrolled: ['Let’s set up<br><em>your face check.</em>', 'There is no saved face on your account yet, so there is nothing to compare with. Set it up first.', 'Set up now'],
   verifyfirst: ['First, a quick<br><em>face check.</em>', 'Your account already has a saved face. To replace it, confirm it’s you first, then save the new one within 10 minutes. Nothing was changed.', 'Check my face'],
+  inuse: ['This face is<br><em>already in use.</em>', 'It is saved on another account, and each person can have only one. Nothing was saved. If you think this is a mistake, contact support.', 'Go to your account'],
   closed: ['Not available<br><em>right now.</em>', 'Face checks are not open for your account at the moment. Please try again later.', 'Go to your account'],
 };
 

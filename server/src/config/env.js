@@ -33,7 +33,10 @@ const env = {
     keyDir: process.env.FACE_KEY_DIR ?? 'storage/keys',
     // The pki service's certificates for this server: ca.crt, client.crt, client.key
     tlsDir: process.env.FACE_TLS_DIR ?? 'storage/tls',
-    engineUrl: process.env.FACETEC_URL?.replace(/\/+$/, ''),
+    engineUrl: process.env.FACE_ENGINE_URL?.replace(/\/+$/, ''),
+    // The name the engine's certificate must carry, when FACE_ENGINE_URL reaches it by another one
+    // (npm run dev: https://localhost:9000, the certificate names face-engine)
+    engineTlsName: process.env.FACE_ENGINE_TLS_NAME || undefined,
     // Only the test stack sets it: the face engine stand-in (facetec-stub) is refused otherwise
     allowStub: process.env.ALLOW_FACE_STUB === '1',
     passKey: process.env.FACE_PASS_KEY,

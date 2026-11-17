@@ -1,7 +1,7 @@
 import mongoose from 'mongoose'
 import Order, { ORDER_STATUS } from '../models/Order.js'
 import { getSettings } from '../models/Setting.js'
-import User, { ACCOUNT_STATUS, USER_STATUS } from '../models/User.js'
+import User, { ACCOUNT_STATUS, USER_STATUS, idPhotosStatus, isKycComplete } from '../models/User.js'
 import WalletTransaction from '../models/WalletTransaction.js'
 import { fromCents } from '../utils/money.js'
 import Withdrawal from '../models/Withdrawal.js'
@@ -23,7 +23,7 @@ async function loadNetwork(rootId) {
   let parents = [rootId]
   for (let level = 1; level <= MAX_LEVELS && parents.length && members.length < MAX_MEMBERS; level++) {
     const rows = await User.find({ referredBy: { $in: parents }, emailVerified: true, deletedAt: null })
-      .select('fullName referredBy createdAt status accountStatus')
+      .select('fullName referredBy createdAt status accountStatus faceVerified identity')
       .sort({ createdAt: -1 })
       .limit(MAX_MEMBERS - members.length)
       .lean()
@@ -31,7 +31,7 @@ async function loadNetwork(rootId) {
     parents = rows.map((u) => u._id)
   }
 
-  // Active = approved, not locked, and has at least one completed purchase
+  // Active = KYC complete (the identity photos approved and the face), not rejected or locked, and at least one completed purchase
   const buyers = new Set(
     (await Order.distinct('user', { user: { $in: members.map((m) => m._id) }, status: ORDER_STATUS.COMPLETED })).map(String),
   )
@@ -41,7 +41,7 @@ async function loadNetwork(rootId) {
     name: m.fullName,
     level: m.level,
     joinedAt: m.createdAt,
-    active: m.status === USER_STATUS.APPROVED && m.accountStatus === ACCOUNT_STATUS.ACTIVE && buyers.has(String(m._id)),
+    active: m.status !== USER_STATUS.REJECTED && isKycComplete(m) && m.accountStatus === ACCOUNT_STATUS.ACTIVE && buyers.has(String(m._id)),
   }))
 }
 
@@ -253,9 +253,10 @@ export async function getWallet(req, res) {
       earned: fromCents(wallet.earnedCents),
     },
     address: req.user.withdrawalWallet?.address ?? null,
-    // Withdrawing needs the user's own face scan approved by an admin
-    canWithdraw: !!req.user.faceVerified,
-    faceStatus: req.user.faceVerified ? 'approved' : (req.user.face?.status ?? 'none'),
+    // Withdrawing needs the user's own KYC: the 3 identity photos approved by an admin, and the face
+    canWithdraw: isKycComplete(req.user),
+    photosStatus: idPhotosStatus(req.user),
+    faceStatus: req.user.faceVerified ? 'approved' : 'none',
     network: 'BNB Smart Chain (BEP20)',
     token: 'USDT',
     minWithdrawal: settings.withdrawal.minUsdt,
@@ -267,19 +268,19 @@ export async function getWallet(req, res) {
   })
 }
 
-/** Saves where withdrawals are paid. Needs a fresh authenticator code. */
+/** Saves where withdrawals are paid. Needs a fresh authenticator code, or the password without 2FA. */
 export async function setWallet(req, res) {
-  await assertSensitiveAuth(req, req.body)
+  await assertSensitiveAuth(req.user._id, req.body)
   const user = await User.findById(req.user._id)
   user.withdrawalWallet = { address: req.body.address, updatedAt: new Date() }
   await user.save()
   res.json({ address: user.withdrawalWallet.address })
 }
 
+/** Needs the face approved and a face check from the last 10 minutes (requestWithdrawal). */
 export async function createWithdrawal(req, res) {
-  await assertSensitiveAuth(req, req.body)
   const user = await User.findById(req.user._id)
-  const withdrawal = await requestWithdrawal(user, toCents(req.body.amount))
+  const withdrawal = await requestWithdrawal(user, toCents(req.body.amount), { faceAt: req.faceAt })
   res.status(201).json({ withdrawal: toWithdrawalDto(withdrawal) })
 }
 

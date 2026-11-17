@@ -5,14 +5,15 @@
 
 // The routes server/src/routes seal with sealed(), as axios sees them (method, path under /api)
 const SEALED = [
-  ['post', /^\/auth\/(register|register\/check|register\/2fa\/setup|register\/2fa\/verify|verify-email|resend-verification|login|login\/email-code|login\/2fa)$/],
-  ['post', /^\/account\/(identity-photo\/[a-z]+|2fa\/setup|2fa\/enable|2fa\/disable)$/],
+  ['post', /^\/auth\/(register|register\/check|register\/2fa\/setup|register\/2fa\/verify|verify-email|resend-verification|forgot-password|reset-password|login|login\/2fa)$/],
+  ['post', /^\/account\/(identity-photo\/[a-z]+|password|2fa\/setup|2fa\/enable|2fa\/disable)$/],
   ['patch', /^\/account\/phone$/],
   ['post', /^\/trade\/orders(\/[^/]+\/(start-payment|pay|cancel))?$/],
   ['put', /^\/referrals\/wallet$/],
   ['post', /^\/referrals\/withdrawals$/],
   ['post', /^\/admin\/(auth\/login|auth\/login\/2fa|me\/2fa\/(setup|enable|disable)|users\/[^/]+\/(manual-order|balance-adjustment)|orders\/[^/]+\/certificate)$/],
-  ['patch', /^\/admin\/(users\/[^/]+\/(approve|reject|face\/approve|face\/reject)|orders\/[^/]+\/(approve|reject)|referrals\/withdrawals\/[^/]+\/(paid|reject))$/],
+  ['delete', /^\/admin\/users\/[^/]+\/face$/],
+  ['patch', /^\/admin\/(users\/[^/]+\/(approve|reject|identity\/approve|identity\/reject)|orders\/[^/]+\/(approve|reject)|referrals\/withdrawals\/[^/]+\/(paid|reject))$/],
 ]
 const API = import.meta.env.VITE_API_URL ?? ''
 const now = () => Math.floor(Date.now() / 1000)
@@ -20,12 +21,15 @@ const text = (bytes) => new TextDecoder().decode(bytes)
 
 export const isSealedCall = (config) => SEALED.some(([method, path]) => config.method === method && path.test(config.url.split('?')[0]))
 
-// Served next to the site (public/crypto, the same file the face page loads), not bundled
+// Served next to the site (public/crypto, the same file the face page loads), not bundled. A full
+// URL: the dev server adds ?import to a dynamic import of a path starting with "/", and then refuses
+// it as a file of public/ imported from source.
 const ENVELOPE = '/crypto/envelope.js'
 let envelope
 let serverKeys
 let signer
-const lib = () => (envelope ??= import(/* @vite-ignore */ ENVELOPE).catch((err) => ((envelope = null), Promise.reject(err))))
+const lib = () =>
+  (envelope ??= import(/* @vite-ignore */ new URL(ENVELOPE, location.origin).href).catch((err) => ((envelope = null), Promise.reject(err))))
 const pinned = async () =>
   (serverKeys ??= (async () => {
     const e = await lib()

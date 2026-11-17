@@ -7,11 +7,12 @@ import { authLimiter, otpLimiter } from '../middlewares/rateLimit.js'
 import { sealed } from '../face/sealed.js'
 import {
   accountInfoSchema,
-  loginEmailCodeSchema,
+  forgotPasswordSchema,
   loginSchema,
   loginTwoFactorSchema,
   registerSchema,
   resendVerificationSchema,
+  resetPasswordSchema,
   twoFactorSetupSchema,
   twoFactorVerifySetupSchema,
   verifyEmailSchema,
@@ -43,10 +44,12 @@ router.post(
 router.post('/verify-email', otpLimiter, sealed(), validate(verifyEmailSchema), auth.verifyEmail)
 router.post('/resend-verification', authLimiter, sealed(), validate(resendVerificationSchema), auth.resendVerification)
 
-// Login: email or phone, then the face check on the face page (/app); 2FA after it when on
+// Password reset (code sent by email)
+router.post('/forgot-password', otpLimiter, sealed(), validate(forgotPasswordSchema), auth.forgotPassword)
+router.post('/reset-password', otpLimiter, sealed(), validate(resetPasswordSchema), auth.resetPassword)
+
+// Login: email or phone and the password, then the authenticator code when 2FA is on
 router.post('/login', authLimiter, sealed(), validate(loginSchema), auth.login)
-router.post('/login/email-code', otpLimiter, sealed(), validate(loginEmailCodeSchema), auth.loginEmailCode)
-router.get('/login/state', auth.loginState)
 router.post('/login/2fa', otpLimiter, sealed(), validate(loginTwoFactorSchema), auth.loginTwoFactor)
 router.post('/logout', auth.logout)
 router.get('/me', protect, auth.me)

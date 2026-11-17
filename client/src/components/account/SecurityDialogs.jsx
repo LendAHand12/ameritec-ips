@@ -5,24 +5,16 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { FieldError } from '@/components/ui/field'
 import { Spinner } from '@/components/ui/spinner'
-import ConfirmIdentity from '@/components/auth/ConfirmIdentity'
 import OtpInput from '@/components/auth/OtpInput'
 import PasswordInput from '@/components/auth/PasswordInput'
 import * as accountService from '@/services/account.service'
 
-// Customers and admins use the same dialogs against their own endpoints. Customers confirm with a
-// fresh face check (face: true); admins with their password.
-const ACCOUNT_API = {
-  setup: () => accountService.setupTwoFactor(),
-  enable: accountService.enableTwoFactor,
-  disable: (_password, code) => accountService.disableTwoFactor(code),
-  face: true,
-}
+// Customers and admins use the same dialogs against their own endpoints
+const ACCOUNT_API = { setup: accountService.setupTwoFactor, enable: accountService.enableTwoFactor, disable: accountService.disableTwoFactor }
 
-/** Turn two-factor on: confirm (face check or password), scan the QR code, enter a code from the app. */
+/** Turn two-factor on: confirm the password, scan the QR code, enter a code from the app. */
 export function EnableTwoFactorDialog({ open, onClose, onEnabled, api = ACCOUNT_API }) {
-  const byFace = !!api.face
-  const [step, setStep] = useState('password') // 'password' (the confirmation) → 'scan'
+  const [step, setStep] = useState('password') // 'password' → 'scan'
   const [password, setPassword] = useState('')
   const [setup, setSetup] = useState(null)
   const [code, setCode] = useState('')
@@ -31,7 +23,7 @@ export function EnableTwoFactorDialog({ open, onClose, onEnabled, api = ACCOUNT_
 
   const start = async (e) => {
     e.preventDefault()
-    if (!byFace && !password) return setError('Enter your password')
+    if (!password) return setError('Enter your password')
     setBusy(true)
     try {
       setSetup(await api.setup(password))
@@ -71,19 +63,12 @@ export function EnableTwoFactorDialog({ open, onClose, onEnabled, api = ACCOUNT_
         <DialogHeader>
           <DialogTitle className="text-subheading font-bold">Turn on two-factor authentication</DialogTitle>
           <DialogDescription>
-            {step === 'password'
-              ? byFace
-                ? 'Confirm with a face check to continue.'
-                : 'Confirm your password to continue.'
-              : 'Scan the QR code with Google Authenticator (or any TOTP app), then enter the 6-digit code.'}
+            {step === 'password' ? 'Confirm your password to continue.' : 'Scan the QR code with Google Authenticator (or any TOTP app), then enter the 6-digit code.'}
           </DialogDescription>
         </DialogHeader>
 
         {step === 'password' ? (
           <form onSubmit={start} noValidate className="space-y-4">
-            {byFace ? (
-              <ConfirmIdentity twoFactor={false} error={error} disabled={busy} />
-            ) : (
             <div className="space-y-1.5">
               <label htmlFor="twofa-password" className="text-caption font-semibold">
                 Password
@@ -101,7 +86,6 @@ export function EnableTwoFactorDialog({ open, onClose, onEnabled, api = ACCOUNT_
               />
               {error && <p className="text-sm text-destructive">{error}</p>}
             </div>
-            )}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
                 Cancel
@@ -151,9 +135,8 @@ export function EnableTwoFactorDialog({ open, onClose, onEnabled, api = ACCOUNT_
   )
 }
 
-/** Turning it off needs a confirmation (face check or password) and a current code, so a stolen session can't weaken the account. */
+/** Turning it off needs the password and a current code, so a stolen session can't weaken the account. */
 export function DisableTwoFactorDialog({ open, onClose, onDisabled, api = ACCOUNT_API }) {
-  const byFace = !!api.face
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
   const [errors, setErrors] = useState({})
@@ -162,7 +145,7 @@ export function DisableTwoFactorDialog({ open, onClose, onDisabled, api = ACCOUN
   const submit = async (e) => {
     e.preventDefault()
     const next = {}
-    if (!byFace && !password) next.password = 'Enter your password'
+    if (!password) next.password = 'Enter your password'
     if (!/^\d{6}$/.test(code)) next.code = 'Enter the 6-digit code'
     setErrors(next)
     if (Object.keys(next).length) return
@@ -185,15 +168,8 @@ export function DisableTwoFactorDialog({ open, onClose, onDisabled, api = ACCOUN
         <form onSubmit={submit} noValidate className="space-y-4">
           <DialogHeader>
             <DialogTitle className="text-subheading font-bold">Turn off two-factor authentication</DialogTitle>
-            <DialogDescription>
-              {byFace
-                ? 'You’ll confirm sensitive changes with a face check only. We recommend keeping it on.'
-                : 'You’ll sign in and confirm sensitive changes with just your password. We recommend keeping it on.'}
-            </DialogDescription>
+            <DialogDescription>You’ll sign in and confirm sensitive changes with just your password. We recommend keeping it on.</DialogDescription>
           </DialogHeader>
-          {byFace ? (
-            <ConfirmIdentity twoFactor={false} error={errors.password} disabled={busy} />
-          ) : (
           <div className="space-y-1.5">
             <label htmlFor="disable-password" className="text-caption font-semibold">
               Password
@@ -211,7 +187,6 @@ export function DisableTwoFactorDialog({ open, onClose, onDisabled, api = ACCOUN
             />
             {errors.password && <p className="text-sm text-destructive">{errors.password}</p>}
           </div>
-          )}
           <div className="space-y-2">
             <p className="text-caption font-semibold">Authenticator code</p>
             <div className="flex flex-col items-center gap-2 rounded-lg bg-muted/60 py-4">

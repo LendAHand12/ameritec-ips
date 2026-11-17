@@ -31,14 +31,15 @@ export function expect(cond, what) {
 
 // The routes the server seals (server/src/routes, sealed()), as the IPS client seals them (client/src/lib/sealed.js)
 const SEALED = [
-  ['POST', /^\/api\/auth\/(register|register\/check|register\/2fa\/setup|register\/2fa\/verify|verify-email|resend-verification|login|login\/email-code|login\/2fa)$/],
-  ['POST', /^\/api\/account\/(identity-photo\/[a-z]+|2fa\/setup|2fa\/enable|2fa\/disable)$/],
+  ['POST', /^\/api\/auth\/(register|register\/check|register\/2fa\/setup|register\/2fa\/verify|verify-email|resend-verification|forgot-password|reset-password|login|login\/2fa)$/],
+  ['POST', /^\/api\/account\/(identity-photo\/[a-z]+|password|2fa\/setup|2fa\/enable|2fa\/disable)$/],
   ['PATCH', /^\/api\/account\/phone$/],
   ['POST', /^\/api\/trade\/orders(\/[^/]+\/(start-payment|pay|cancel))?$/],
   ['PUT', /^\/api\/referrals\/wallet$/],
   ['POST', /^\/api\/referrals\/withdrawals$/],
   ['POST', /^\/api\/admin\/(auth\/login|auth\/login\/2fa|me\/2fa\/(setup|enable|disable)|users\/[^/]+\/(manual-order|balance-adjustment)|orders\/[^/]+\/certificate)$/],
-  ['PATCH', /^\/api\/admin\/(users\/[^/]+\/(approve|reject|face\/approve|face\/reject)|orders\/[^/]+\/(approve|reject)|referrals\/withdrawals\/[^/]+\/(paid|reject))$/],
+  ['DELETE', /^\/api\/admin\/users\/[^/]+\/face$/],
+  ['PATCH', /^\/api\/admin\/(users\/[^/]+\/(approve|reject|identity\/approve|identity\/reject)|orders\/[^/]+\/(approve|reject)|referrals\/withdrawals\/[^/]+\/(paid|reject))$/],
 ]
 export const isSealedCall = (method, pathname) => SEALED.some(([m, path]) => m === method && path.test(pathname))
 

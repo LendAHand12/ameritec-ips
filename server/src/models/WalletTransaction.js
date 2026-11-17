@@ -22,7 +22,7 @@ const walletTransactionSchema = new mongoose.Schema(
     // admin_adjustment: signed amount (negative = deduction), who did it and why (the user can see the reason)
     reason: String,
     adjustedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin' },
-    // The buyer had no admin-approved face scan when this was earned: stays pending until they do
+    // The buyer had no approved face when this was earned: stays pending until they do
     needsBuyerFace: Boolean,
   },
   { timestamps: true },

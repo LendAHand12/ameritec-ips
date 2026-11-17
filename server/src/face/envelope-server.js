@@ -322,3 +322,9 @@ export async function templateFromRecord(record, subject, sigPub) {
   if (body.subject !== subject) throw new Error('stored template subject mismatch')
   return unb64(body.template)
 }
+
+/** A stored record's subject and template, its signature checked: for comparing with every saved face. */
+export async function templateEntry(record, sigPub) {
+  const body = await checkedBody(record, sigPub)
+  return { subject: body.subject, template: unb64(body.template) }
+}

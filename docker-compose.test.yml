@@ -1,24 +1,22 @@
 # The test stack: facetec-stub in place of the face engine, as in facetec's docker-compose.test.yml.
 #   docker compose -f docker-compose.yml -f docker-compose.test.yml up -d --build --wait
+# Self-contained apart from two images of the face project (AmeritecFace: docker compose
+# --profile stub build): ameritec-face-stub and ameritec-face-assets. The stub gets its
+# certificate from this stack's own pki, so the face project's network and volume are not used.
 services:
-  # The face engine starts only with --profile engine; the tests run without it.
-  face-engine:
-    profiles: ["engine"]
-
   # The test stack keeps its own database: the containerised one, TLS 1.3 only
   mongo:
     profiles: !reset []
 
   facetec-stub:
-    image: node:24-trixie-slim@sha256:8ec5d7557396cfe32d21c3f9c13072355ceab22b584578ca4bb28af31120cffe
-    command: ["node", "/stub/server.mjs"]
+    image: ${FACE_STUB:-ameritec-face-stub:latest}
+    pull_policy: never
     user: "1000:1000"
     environment:
       PORT: 9000
       MAX_PAYLOAD_BYTES: ${MAX_PAYLOAD_BYTES:-524288}
       TLS_DIR: /tls
     volumes:
-      - ./facetec-stub:/stub:ro
       - type: volume
         source: pki
         target: /tls
@@ -74,8 +72,18 @@ services:
     ports: !reset []
 
   server:
-    # The public CA, for the checks that call through the proxy (scripts/test.sh runs them here)
-    volumes:
+    # The stub's certificates come from this stack's pki, so the face project's volume and network
+    # are dropped. Plus the public CA, for the checks that call through the proxy (scripts/test.sh
+    # runs them here).
+    volumes: !override
+      - ipsdata:/data
+      - keys:/keys
+      - type: volume
+        source: pki
+        target: /tls
+        read_only: true
+        volume:
+          subpath: gateway
       - type: volume
         source: pki
         target: /pki-public
@@ -90,7 +98,8 @@ services:
       SMTP_USER: test
       SMTP_PASS: test
       MAIL_FROM: "IPS test <no-reply@test.invalid>"
-      FACETEC_URL: https://facetec-stub:9000
+      FACE_ENGINE_URL: https://facetec-stub:9000
+      FACE_TLS_DIR: /tls
       # The one place the server is told it may use the test stub; without it, it refuses it.
       ALLOW_FACE_STUB: "1"
       # Bit agreement of two SHA-256 templates: identical 1.0, unrelated about 0.5.
@@ -101,6 +110,10 @@ services:
       AUTH_RATE_LIMIT: "1000"
       OTP_RATE_LIMIT: "1000"
       SEALED_RATE_LIMIT: "10000"
+    networks: !override
+      default:
+        aliases:
+          - gateway
     depends_on: !override
       pki:
         condition: service_completed_successfully

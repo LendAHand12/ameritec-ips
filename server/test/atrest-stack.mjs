@@ -20,10 +20,10 @@ const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000
 const referrer = `REF${tag.toUpperCase()}`
 await users.insertOne({ fullName: 'Referrer', email: `ref-${tag}@test.invalid`, phone: `+44740055${tag.slice(0, 4)}`, referralCode: referrer, emailVerified: true })
 
-// A sign-up with its three ID photos, then a session with a fresh face check
+// A sign-up with its three ID photos, then a session
 const form = new FormData()
 const email = `files-${tag}@test.invalid`
-for (const [k, v] of Object.entries({ fullName: 'File Owner', email, phoneCountry: 'GB', phoneNumber: '7400123457', referralCode: referrer, documentType: 'passport', acceptTerms: 'true' })) form.append(k, v)
+for (const [k, v] of Object.entries({ fullName: 'File Owner', email, phoneCountry: 'GB', phoneNumber: '7400123457', referralCode: referrer, password: 'At-rest-test-1', confirmPassword: 'At-rest-test-1', documentType: 'passport', acceptTerms: 'true' })) form.append(k, v)
 for (const f of ['documentFront', 'documentBack', 'supportingDocument']) form.append(f, new Blob([PNG], { type: 'image/png' }), `${f}.png`)
 const signup = await new Browser().call('POST', '/api/auth/register', { form })
 const owner = await users.findOne({ email })
@@ -52,7 +52,7 @@ await check('a changed byte in a sealed file: refused, not served', async () => 
 
 let secret
 await check('2FA secret: sealed in the database, still checks codes', async () => {
-  const setup = await b.call('POST', '/api/account/2fa/setup')
+  const setup = await b.call('POST', '/api/account/2fa/setup', { body: { password: 'At-rest-test-1' } })
   expect(setup.status === 200, `setup ${setup.status} ${JSON.stringify(setup.body)}`)
   secret = setup.body.secret
   const totp = new OTPAuth.TOTP({ secret: OTPAuth.Secret.fromBase32(secret), algorithm: 'SHA1', digits: 6, period: 30 })

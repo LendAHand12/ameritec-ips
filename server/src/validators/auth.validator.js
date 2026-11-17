@@ -10,7 +10,6 @@ export const emailSchema = z
   .transform(normalizeEmail)
   .pipe(z.email('Invalid email address').max(254, 'Email is too long'))
 
-// Admin passwords (adminAccounts.validator.js); users sign in with their face
 export const passwordSchema = z
   .string({ error: 'Password is required' })
   .min(8, 'Password must be at least 8 characters')
@@ -33,19 +32,26 @@ const otpSchema = z
   .trim()
   .regex(/^\d{6}$/, 'Code must be 6 digits')
 
-export const accountInfoSchema = z.object({
-  fullName: z
-    .string({ error: 'Full name is required' })
-    .transform(normalizeFullName)
-    .pipe(z.string().min(2, 'Full name is too short').max(100, 'Full name is too long')),
-  email: emailSchema,
-  phoneCountry: phoneCountrySchema,
-  phoneNumber: phoneNumberSchema,
-  referralCode: z
-    .string({ error: 'Referral code is required' })
-    .transform((v) => normalizeReferralCode(v))
-    .pipe(z.string().min(1, 'Referral code is required')),
-})
+export const accountInfoSchema = z
+  .object({
+    fullName: z
+      .string({ error: 'Full name is required' })
+      .transform(normalizeFullName)
+      .pipe(z.string().min(2, 'Full name is too short').max(100, 'Full name is too long')),
+    email: emailSchema,
+    phoneCountry: phoneCountrySchema,
+    phoneNumber: phoneNumberSchema,
+    referralCode: z
+      .string({ error: 'Referral code is required' })
+      .transform((v) => normalizeReferralCode(v))
+      .pipe(z.string().min(1, 'Referral code is required')),
+    password: passwordSchema,
+    confirmPassword: z.string({ error: 'Please confirm your password' }),
+  })
+  .refine((d) => d.password === d.confirmPassword, {
+    path: ['confirmPassword'],
+    message: 'Passwords do not match',
+  })
 
 export const registerSchema = accountInfoSchema.and(
   z.object({
@@ -66,23 +72,33 @@ export const twoFactorVerifySetupSchema = z.object({
 
 export const verifyEmailSchema = z.object({ email: emailSchema, code: otpSchema })
 
+export const forgotPasswordSchema = z.object({ email: emailSchema })
+
+export const resetPasswordSchema = z
+  .object({
+    email: emailSchema,
+    code: otpSchema,
+    password: passwordSchema,
+    confirmPassword: z.string({ error: 'Please confirm your password' }),
+  })
+  .refine((d) => d.password === d.confirmPassword, { path: ['confirmPassword'], message: 'Passwords do not match' })
+
 export const resendVerificationSchema = z.object({ email: emailSchema })
 
-// Who is signing in: an email or a phone number; the face check follows
-const identifier = (extra = {}) =>
-  z.discriminatedUnion('method', [
-    z.object({ method: z.literal('email'), email: emailSchema, remember: z.boolean().optional().default(false), ...extra }),
-    z.object({
-      method: z.literal('phone'),
-      phoneCountry: phoneCountrySchema,
-      phoneNumber: phoneNumberSchema,
-      remember: z.boolean().optional().default(false),
-      ...extra,
-    }),
-  ])
+const password = z.string().min(1, 'Password is required').max(200)
 
-export const loginSchema = identifier()
+export const loginSchema = z.discriminatedUnion('method', [
+  z.object({ method: z.literal('email'), email: emailSchema, password, remember: z.boolean().optional().default(false) }),
+  z.object({
+    method: z.literal('phone'),
+    phoneCountry: phoneCountrySchema,
+    phoneNumber: phoneNumberSchema,
+    password,
+    remember: z.boolean().optional().default(false),
+  }),
+])
 
-export const loginEmailCodeSchema = identifier({ code: otpSchema })
-
-export const loginTwoFactorSchema = z.object({ code: otpSchema })
+export const loginTwoFactorSchema = z.object({
+  loginToken: z.string().min(1),
+  code: otpSchema,
+})

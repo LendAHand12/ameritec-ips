@@ -157,13 +157,13 @@ export default function AdminOverviewPage() {
   const changePct = overview?.volume.changePct
   const alerts = [
     orders?.pendingReview > 0 && { icon: ArrowRightLeftIcon, text: `${orders.pendingReview} transactions are pending review`, to: '/admin/transactions' },
-    users?.pending > 0 && { icon: ShieldCheckIcon, text: `${users.pending} KYC applications are awaiting review`, to: '/admin/users' },
+    users?.photosPending > 0 && { icon: ShieldCheckIcon, text: `${users.photosPending} identity photo sets are awaiting review`, to: '/admin/users?idStatus=pending' },
     support?.needsAttention > 0 && { icon: CircleHelpIcon, text: `${support.needsAttention} support requests require attention`, to: '/admin/support' },
     shares && soldPct >= 50 && { icon: TriangleAlertIcon, text: `Share allocation has reached ${soldPct}%`, to: '/admin/shares' },
   ].filter(Boolean)
 
   const quickActions = [
-    ['Review KYC', '/admin/users', 'users:view'],
+    ['Users & KYC', '/admin/users', 'users:view'],
     ['View Pending Transactions', '/admin/transactions?status=pending_review', 'orders:view'],
     ['Manage Operational Parameters', '/admin/parameters', 'parameters:view'],
     ['Open Support Inbox', '/admin/support', 'support:view'],
@@ -245,8 +245,8 @@ export default function AdminOverviewPage() {
       {/* Secondary metrics */}
       <div className="grid grid-cols-2 gap-[12.5px] md:grid-cols-3 xl:grid-cols-6">
         <MiniMetric label="New Users" value={overview && formatInt(overview.users.newInPeriod)} icon={UsersIcon} />
-        <MiniMetric label="KYC Pending" value={users && formatInt(users.pending)} icon={ClockIcon} />
-        <MiniMetric label="KYC Approved" value={users && formatInt(users.approved)} icon={ShieldCheckIcon} />
+        <MiniMetric label="KYC Incomplete" value={users && formatInt(users.pending)} icon={ClockIcon} />
+        <MiniMetric label="KYC Complete" value={users && formatInt(users.approved)} icon={ShieldCheckIcon} />
         <MiniMetric label="Transactions Pending" value={orders && formatInt(orders.pendingReview)} icon={ArrowRightLeftIcon} />
         <MiniMetric label="Failed Transactions" value={overview && formatInt(failedOrders)} icon={XCircleIcon} />
         <MiniMetric label="Remaining Share Allocation" value={shares && `${formatShares(remaining)} Shares`} icon={TrendingUpIcon} />
@@ -334,16 +334,16 @@ export default function AdminOverviewPage() {
         </section>
 
         <section className={cn(card, 'flex flex-col p-[18.75px]')}>
-          <CardHeader title="KYC Overview" subtitle="Identity review status" />
+          <CardHeader title="KYC Overview" subtitle="3 identity photos and the face" />
           <StatRows
             rows={[
-              ['Pending', users && formatInt(users.pending)],
-              ['Approved', users && formatInt(users.approved)],
+              ['Incomplete', users && formatInt(users.pending)],
+              ['Complete', users && formatInt(users.approved)],
               ['Rejected', users && formatInt(users.rejected)],
               ['Locked', users && formatInt(users.locked)],
             ]}
           />
-          <div className="mt-auto pt-3"><LinkAction to="/admin/users">Review KYC Applications</LinkAction></div>
+          <div className="mt-auto pt-3"><LinkAction to="/admin/users">View Users</LinkAction></div>
         </section>
 
         <section className={cn(card, 'flex flex-col p-[18.75px]')}>
@@ -457,7 +457,7 @@ export default function AdminOverviewPage() {
 
       {/* Recent KYC */}
       <section className={cn(card, 'p-[18.75px]')}>
-        <CardHeader title="Recent KYC Applications" subtitle="Latest identity review submissions" action={<LinkAction to="/admin/users">Review All</LinkAction>} />
+        <CardHeader title="KYC Not Yet Complete" subtitle="Latest users still missing their identity photos or face" action={<LinkAction to="/admin/users?kycStatus=pending">View All</LinkAction>} />
         <ul className="pt-2">
           {(pendingKyc ?? []).map((u) => {
             const kyc = KYC_STATUS[u.kycStatus] ?? KYC_STATUS.pending
@@ -476,12 +476,12 @@ export default function AdminOverviewPage() {
                   onClick={() => navigate('/admin/users?kycStatus=pending')}
                   className="h-[30px] rounded-md border px-3 text-caption font-bold hover:bg-muted"
                 >
-                  Review
+                  View
                 </button>
               </li>
             )
           })}
-          {pendingKyc && !pendingKyc.length && <li className="py-8 text-center text-caption text-muted-foreground">No applications awaiting review.</li>}
+          {pendingKyc && !pendingKyc.length && <li className="py-8 text-center text-caption text-muted-foreground">Every user has completed KYC.</li>}
         </ul>
       </section>
     </div>

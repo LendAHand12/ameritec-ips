@@ -6,5 +6,8 @@
   "dependencies": {
     "mldsa-wasm": "0.0.4",
     "mlkem-wasm": "0.0.7"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.10"
   }
 }

@@ -7,6 +7,8 @@ import { connectDB } from './config/db.js'
 import mailer from './config/mailer.js'
 import { migrateSettings } from './models/Setting.js'
 import { migrateApprovals, migrateWallet } from './services/commission.service.js'
+import { migrateLegacyFaces } from './face/legacy.js'
+import { migrateIdentityReview } from './services/identity.service.js'
 import { seedSupportArticles } from './models/SupportArticle.js'
 import { startBep20Watcher } from './services/order.service.js'
 import { sweepUnverifiedUploads } from './services/emailVerification.service.js'
@@ -41,6 +43,8 @@ async function start() {
   try {
     await connectDB()
     await initFace()
+    await migrateLegacyFaces()
+    await migrateIdentityReview()
     await migrateSettings()
     await migrateWallet()
     await migrateApprovals()

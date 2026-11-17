@@ -50,6 +50,19 @@ export function sendVerificationCodeEmail(user, code, expiresInMinutes) {
   })
 }
 
+export function sendPasswordResetCodeEmail(user, code, expiresInMinutes) {
+  return sendMail({
+    to: user.email,
+    subject: `${code} is your ${env.appName} password reset code`,
+    text: `Hi ${user.fullName}, your password reset code is ${code}. It expires in ${expiresInMinutes} minutes.`,
+    html: layout(`
+      <p>Hi ${escapeHtml(user.fullName)},</p>
+      <p>Use the code below to reset your password:</p>
+      <p style="font-size:32px;font-weight:bold;letter-spacing:8px;margin:24px 0">${code}</p>
+      <p>This code expires in ${expiresInMinutes} minutes. If you didn't ask to reset your password, you can ignore this email — your password won't change.</p>
+    `),
+  })
+}
 
 export function sendAccountApprovedEmail(user) {
   return sendMail({
@@ -59,6 +72,20 @@ export function sendAccountApprovedEmail(user) {
       <p>Hi ${escapeHtml(user.fullName)},</p>
       <p>Your account has been approved. You can now sign in.</p>
       <p><a href="${env.clientUrl}/login">Sign in</a></p>
+    `),
+  })
+}
+
+export function sendIdentityPhotosRejectedEmail(user, reason) {
+  return sendMail({
+    to: user.email,
+    subject: `Please upload your ${env.appName} identity photos again`,
+    text: `Hi ${user.fullName}, your identity photos were not approved. Reason: ${reason}. Please upload 3 new photos from Account & Security.`,
+    html: layout(`
+      <p>Hi ${escapeHtml(user.fullName)},</p>
+      <p>Your identity photos were not approved.</p>
+      <p><b>Reason:</b> ${escapeHtml(reason)}</p>
+      <p>Please sign in and upload 3 new photos in <b>Account &amp; Security → Identity</b>: the front and back of your document, and a photo of you holding it.</p>
     `),
   })
 }

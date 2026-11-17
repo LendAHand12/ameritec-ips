@@ -7,7 +7,7 @@ import { Browser, checker, expect, keygen, now } from './lib.mjs'
 
 const { check, failed } = checker()
 const b = new Browser()
-const login = { method: 'email', email: `sealed-${randomBytes(3).toString('hex')}@test.invalid` }
+const login = { method: 'email', email: `sealed-${randomBytes(3).toString('hex')}@test.invalid`, password: 'Not-an-account-1' }
 
 await check('a sensitive route refuses a plain request: 400', async () => {
   const r = await b.call('POST', '/api/auth/login', { body: login, plain: true })
@@ -25,11 +25,11 @@ let built
 await check('a sealed call: the reply is sealed on the wire and opens to the answer', async () => {
   built = await b.seal('POST', '/api/auth/login', { body: login })
   const wire = await b.raw('POST', '/api/auth/login', { body: built.wire })
-  expect(wire.status === 200 && wire.body?.kem_ct && !('requiresEmailCode' in wire.body), `on the wire: ${wire.status} ${JSON.stringify(wire.body).slice(0, 80)}`)
+  expect(wire.body?.kem_ct && !('code' in wire.body), `on the wire: ${wire.status} ${JSON.stringify(wire.body).slice(0, 80)}`)
   const again = await b.seal('POST', '/api/auth/login', { body: login })
   const r = await b.send('POST', '/api/auth/login', again)
-  expect(r.sealed && r.body.requiresEmailCode === true, `${r.status} ${JSON.stringify(r.body)}`)
-  return 'sealed envelope on the wire; opened: requiresEmailCode'
+  expect(r.sealed && r.status === 401 && r.body.code === 'INVALID_CREDENTIALS', `${r.status} ${JSON.stringify(r.body)}`)
+  return 'sealed envelope on the wire; opened: INVALID_CREDENTIALS'
 })
 
 await check('the same sealed request again: 409', async () => {
@@ -69,7 +69,7 @@ await check('manifest time outside the window: 410', async () => {
 })
 
 await check('a refusal from the route comes back sealed too', async () => {
-  const r = await b.call('POST', '/api/auth/login/email-code', { body: { ...login, code: '000000' } })
+  const r = await b.call('POST', '/api/auth/reset-password', { body: { email: login.email, code: '000000', password: 'New-password-1', confirmPassword: 'New-password-1' } })
   expect(r.status === 400 && r.sealed && r.body.code === 'CODE_INVALID', `${r.status} sealed=${r.sealed} ${JSON.stringify(r.body)}`)
   return `${r.status} ${r.body.code}, sealed`
 })

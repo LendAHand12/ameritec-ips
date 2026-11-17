@@ -11,7 +11,8 @@ export const userFiltersSchema = z.object({
   accountStatus: z.enum(Object.values(ACCOUNT_STATUS)).optional(),
   // Accounts whose email was never confirmed (the code mail may not have arrived)
   emailStatus: z.enum(['verified', 'unverified']).optional(),
-  faceStatus: z.enum(['none', 'pending', 'approved', 'rejected']).optional(),
+  faceStatus: z.enum(['none', 'approved']).optional(),
+  idStatus: z.enum(['none', 'pending', 'approved', 'rejected']).optional(),
   registeredWithin: withinDays,
   submittedWithin: withinDays,
 })
@@ -91,11 +92,14 @@ export const changeReferrerSchema = z.object({
 
 export const deleteUserSchema = z.object({ reason: z.string().trim().max(500).optional() })
 
-export const rejectFaceSchema = z.object({ reason: z.string().trim().min(1, 'Enter a reason').max(500) })
 
 export const lockUserSchema = z.object({
   reason: z.string().trim().max(500).optional(),
 })
+
+export const rejectIdentitySchema = z.object({ reason: z.string().trim().min(1, 'Enter a reason').max(500) })
+
+export const deleteFaceSchema = z.object({ reason: z.string().trim().max(500).optional() })
 
 export const rejectUserSchema = z.object({
   reason: z.string().trim().max(500).optional(),

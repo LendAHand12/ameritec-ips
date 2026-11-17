@@ -11,11 +11,3 @@ export const KYC_REJECTION_TEMPLATES = [
   { label: 'Unsupported document', text: 'This type of document is not accepted. Please submit a passport, national ID card or driver’s license.' },
   { label: 'Information doesn’t match', text: 'The information in your application does not match your document. Please check your details and apply again, or contact support.' },
 ]
-
-export const FACE_REJECTION_TEMPLATES = [
-  { label: 'Face not clear', text: 'Your face was not clearly visible in the scan. Please try again in good light, facing the camera, with nothing covering your face.' },
-  { label: 'Low light / blurry', text: 'The scan was too dark or blurry. Please try again in a well-lit place and hold the camera steady.' },
-  { label: 'Doesn’t match document', text: 'The face in the scan does not match the photo on your identity document. Please try again, or contact support.' },
-  { label: 'Glasses / mask / hat', text: 'Glasses, a mask or a hat were covering your face. Please remove them and scan again.' },
-  { label: 'Not a live person', text: 'We could not confirm that the scan was taken live. Please scan again directly with your device camera.' },
-]

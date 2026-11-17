@@ -210,7 +210,7 @@ export function step(state, e) {
       if (o === 'consent') return to(state, { view: 'intro', outcome: null });
       if (o === 'notenrolled') return to(state, { view: 'intro', mode: 'enroll', outcome: null });
       if (o === 'verifyfirst') return to(state, { view: 'ready', mode: 'verify', replace: true, outcome: null, cameraError: null }, 'forgetScan');
-      if (o === 'closed') return to(state, { busy: 'leaving' }, 'goWorkspace');
+      if (o === 'closed' || o === 'inuse') return to(state, { busy: 'leaving' }, 'goWorkspace');
       return to(state, { view: 'ready', outcome: null, cameraError: null }, 'forgetScan');
     }
 

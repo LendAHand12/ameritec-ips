@@ -7,6 +7,8 @@ import { Field, FieldError } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import EmailInput from '@/components/auth/EmailInput'
 import FormField from '@/components/auth/FormField'
+import PasswordInput from '@/components/auth/PasswordInput'
+import PasswordRequirements from '@/components/auth/PasswordRequirements'
 import PhoneInput from '@/components/auth/PhoneInput'
 import { applyFieldErrors } from '@/lib/api'
 import { LEGAL_LINKS } from '@/lib/legal'
@@ -21,8 +23,10 @@ export default function StepAccountInfo({ defaultValues, serverErrors, onNext })
     register,
     handleSubmit,
     setError,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm({ resolver: zodResolver(accountInfoSchema), defaultValues })
+  const password = watch('password')
 
   // Errors returned by the final submit (e.g. email taken in the meantime)
   useEffect(() => {
@@ -86,6 +90,32 @@ export default function StepAccountInfo({ defaultValues, serverErrors, onNext })
             {...register('referralCode')}
           />
         </FormField>
+
+        <FormField id="password" label="Password" required error={errors.password}>
+          <PasswordInput
+            id="password"
+            size="lg"
+            autoComplete="new-password"
+            placeholder="Create a secure password"
+            aria-invalid={!!errors.password}
+            {...register('password')}
+          />
+        </FormField>
+
+        <FormField id="confirmPassword" label="Confirm Password" required error={errors.confirmPassword}>
+          <PasswordInput
+            id="confirmPassword"
+            size="lg"
+            autoComplete="new-password"
+            placeholder="Re-enter your password"
+            aria-invalid={!!errors.confirmPassword}
+            {...register('confirmPassword')}
+          />
+        </FormField>
+      </div>
+
+      <div className="pt-5">
+        <PasswordRequirements value={password} />
       </div>
 
       <Field data-invalid={!!errors.acceptTerms} className="pt-5">

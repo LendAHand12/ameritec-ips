@@ -4,8 +4,6 @@ import ApiError from '../utils/ApiError.js'
 import { TOKEN_PURPOSE, verifyToken } from '../utils/tokens.js'
 
 export const SESSION_COOKIE = 'token'
-// A sign-in at its 2FA step, after the face check: 5 minutes
-export const LOGIN_2FA_COOKIE = 'login_2fa'
 export const ADMIN_SESSION_COOKIE = 'admin_token'
 
 export async function protect(req, res, next) {
@@ -17,7 +15,7 @@ export async function protect(req, res, next) {
   // A password reset invalidates every session issued before it
   const invalidatedAt = Math.max(user?.passwordChangedAt?.getTime() ?? 0, user?.sessionsRevokedAt?.getTime() ?? 0)
   const passwordChanged = invalidatedAt && iat < Math.floor(invalidatedAt / 1000)
-  // No admin approval needed to sign in: the face scan review only gates commission withdrawals
+  // No admin approval needed to sign in: the face scan only gates commission withdrawals
   if (!user || user.deletedAt || passwordChanged || !user.emailVerified || user.status === USER_STATUS.REJECTED || user.accountStatus === ACCOUNT_STATUS.LOCKED) {
     res.clearCookie(SESSION_COOKIE)
     throw new ApiError(401, 'Not authenticated', undefined, 'UNAUTHENTICATED')
