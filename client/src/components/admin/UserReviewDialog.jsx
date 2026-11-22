@@ -27,7 +27,7 @@ function Row({ label, children }) {
 
 function DocImage({ userId, side, label }) {
   const url = adminService.identityImageUrl(userId, side)
-  // Hide the tile if the image is missing (e.g. the FaceTec host has no photo for that scan)
+  // Hide the tile if the image is missing (e.g. the photo file is missing)
   const [failedUrl, setFailedUrl] = useState(null)
   if (failedUrl === url) return null
   return (
@@ -378,7 +378,7 @@ export default function UserReviewDialog({ userId, onClose, onChanged }) {
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/50 px-3.5 py-2.5">
                   <h3 className="flex items-center gap-2 text-sm font-semibold">
                     <ScanFaceIcon className="size-4" />
-                    Face scan
+                    Identity review
                   </h3>
                   <StatusBadge
                     tone={{ pending: 'warning', approved: 'success', rejected: 'danger' }[user.face.status]}
@@ -388,36 +388,23 @@ export default function UserReviewDialog({ userId, onClose, onChanged }) {
                     {{ pending: 'Awaiting review', approved: 'Approved', rejected: 'Rejected' }[user.face.status]}
                   </StatusBadge>
                 </div>
-                <div className="grid gap-4 p-3.5 sm:grid-cols-[180px_1fr]">
-                  {user.face.hasImage || user.faceTecTid ? (
-                    <DocImage userId={user._id} side="face" label="Face scan" />
-                  ) : (
-                    <div className="flex aspect-[3/2] items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                      <ScanFaceIcon className="size-8" />
-                    </div>
-                  )}
+                <div className="p-3.5">
                   <div className="space-y-3 text-sm">
                     <div className="space-y-1">
                       <p>
-                        <span className="text-muted-foreground">Face registered: </span>
+                        <span className="text-muted-foreground">Photos submitted: </span>
                         <span className="font-semibold">{user.face.submittedAt ? formatDateTime(user.face.submittedAt) : '—'}</span>
                       </p>
-                      {user.ageEstimate != null && (
-                        <p>
-                          <span className="text-muted-foreground">Estimated age: </span>
-                          <span className="font-semibold">{Math.round(user.ageEstimate)}</span>
-                        </p>
-                      )}
                       {user.face.status === 'approved' && <p className="text-muted-foreground">Approved{user.face.reviewedAt ? ` on ${formatDateTime24(user.face.reviewedAt)}` : ''}.</p>}
                       {user.face.status === 'rejected' && (
-                        <p className="text-muted-foreground">Rejected{user.face.rejectionReason ? `: ${user.face.rejectionReason}` : ''}. The user can scan again.</p>
+                        <p className="text-muted-foreground">Rejected{user.face.rejectionReason ? `: ${user.face.rejectionReason}` : ''}. The user can upload new photos.</p>
                       )}
                     </div>
                     {canManage && !deleted && user.face.status === 'pending' && (
                       <div className="flex flex-wrap gap-2">
-                        <Button size="sm" disabled={!!busy || !photosComplete} title={photosComplete ? undefined : 'All 3 identity photos are required first'} onClick={() => run('faceApprove', () => adminService.approveFace(user._id), 'Face scan approved')}>
+                        <Button size="sm" disabled={!!busy || !photosComplete} title={photosComplete ? undefined : 'All 3 identity photos are required first'} onClick={() => run('faceApprove', () => adminService.approveFace(user._id), 'Identity approved')}>
                           {busy === 'faceApprove' && <Spinner />}
-                          Approve face scan
+                          Approve identity
                         </Button>
                         <Button size="sm" variant="outline" className="text-destructive" disabled={!!busy} onClick={() => setMode('faceReject')}>
                           Reject
@@ -467,7 +454,7 @@ ${t.text}`) : t.text).slice(0, 500))}
                     variant={mode === 'delete' ? 'destructive' : 'default'}
                     onClick={() =>
                       mode === 'faceReject'
-                        ? run('faceReject', () => adminService.rejectFace(user._id, reason.trim()), 'Face scan rejected')
+                        ? run('faceReject', () => adminService.rejectFace(user._id, reason.trim()), 'Identity rejected')
                         : mode === 'reject'
                         ? run('reject', () => adminService.rejectUser(user._id, reason.trim()), 'Application rejected')
                         : mode === 'delete'

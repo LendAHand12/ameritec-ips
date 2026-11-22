@@ -1,5 +1,6 @@
 import mongoose from 'mongoose'
 import bcrypt from 'bcryptjs'
+import { decryptSecret, encryptSecret } from '../utils/secretBox.js'
 import { ADMIN_MANAGEMENT, ADMIN_ROLES, PERMISSIONS, grants } from '../config/permissions.js'
 
 /** Back-office accounts. Kept in their own collection, completely separate from customer `users`. */
@@ -17,10 +18,14 @@ const adminSchema = new mongoose.Schema(
     isActive: { type: Boolean, default: true },
     twoFactor: {
       enabled: { type: Boolean, default: false },
-      secret: { type: String, select: false },
+      secret: { type: String, select: false, get: decryptSecret, set: encryptSecret },
       // Last accepted TOTP time-step, prevents replaying the same code
       lastUsedStep: { type: Number, select: false },
     },
+    // Wrong passwords / codes in a row; reaching the limit locks sign-in for a while (see loginGuard.service.js)
+    loginAttempts: { type: { count: { type: Number, default: 0 }, lockedUntil: Date }, select: false, _id: false },
+    // Sessions issued before this (a password reset) are no longer valid
+    passwordChangedAt: Date,
     lastLoginAt: Date,
   },
   {
@@ -28,6 +33,7 @@ const adminSchema = new mongoose.Schema(
     toJSON: {
       transform(doc, ret) {
         delete ret.password
+        delete ret.loginAttempts
         if (ret.twoFactor) {
           delete ret.twoFactor.secret
           delete ret.twoFactor.lastUsedStep

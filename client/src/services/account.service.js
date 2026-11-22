@@ -16,5 +16,3 @@ export const uploadIdentityPhoto = (side, file) => {
 export const identityImageUrl = (side, version = 0) => `${import.meta.env.VITE_API_URL ?? ''}/api/account/identity-image/${side}?v=${version}`
 export const signOutOtherSessions = () => api.post('/account/sessions/revoke-others')
 
-/** The signed-in user's own face scan photo (served through our API). */
-export const faceImageUrl = () => `${import.meta.env.VITE_API_URL ?? ''}/api/account/face-image`

@@ -8,7 +8,9 @@ import Withdrawal from '../models/Withdrawal.js'
 import { getWalletSummary } from '../models/WalletTransaction.js'
 import { toCents } from '../utils/money.js'
 import { roundShares } from '../utils/shares.js'
-import { assertSensitiveAuth, requestWithdrawal } from '../services/withdrawal.service.js'
+import { assertSensitiveAuth, requestWithdrawal, walletCooldownEnds } from '../services/withdrawal.service.js'
+import { sendWalletChangedEmail } from '../services/mail.service.js'
+import env from '../config/env.js'
 import { teamSales } from '../services/network.service.js'
 import { VI, sendExcel, stamp } from '../utils/excel.js'
 import { TIME_ZONE, dayKey } from '../utils/timezone.js'
@@ -254,6 +256,8 @@ export async function getWallet(req, res) {
       earned: fromCents(wallet.earnedCents),
     },
     address: req.user.withdrawalWallet?.address ?? null,
+    // Withdrawals are paused for a while after the wallet changes
+    withdrawalsPausedUntil: walletCooldownEnds(req.user),
     // Withdrawing needs the user's own face scan approved by an admin
     canWithdraw: !!req.user.faceVerified,
     faceStatus: req.user.faceVerified ? 'approved' : (req.user.face?.status ?? 'none'),
@@ -272,8 +276,11 @@ export async function getWallet(req, res) {
 export async function setWallet(req, res) {
   await assertSensitiveAuth(req.user._id, req.body)
   const user = await User.findById(req.user._id)
+  // Saving the same address again must not restart the waiting period
+  if (user.withdrawalWallet?.address?.toLowerCase() === req.body.address.toLowerCase()) return res.json({ address: user.withdrawalWallet.address })
   user.withdrawalWallet = { address: req.body.address, updatedAt: new Date() }
   await user.save()
+  sendWalletChangedEmail(user, user.withdrawalWallet.address, env.withdrawal.walletCooldownHours).catch((err) => console.error('Failed to send wallet email:', err.message))
   res.json({ address: user.withdrawalWallet.address })
 }
 

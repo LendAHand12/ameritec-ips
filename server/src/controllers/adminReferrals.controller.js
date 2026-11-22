@@ -1,3 +1,4 @@
+import env from '../config/env.js'
 import { getSettings } from '../models/Setting.js'
 import Withdrawal, { WITHDRAWAL_STATUS } from '../models/Withdrawal.js'
 import ApiError from '../utils/ApiError.js'
@@ -330,6 +331,10 @@ export async function adjustBalance(req, res) {
   if (!user) throw new ApiError(404, 'User not found')
   if (user.deletedAt) throw new ApiError(409, 'This user has been deleted')
 
+  // Large adjustments need a super admin: one sub admin alone can't mint a balance and pay it out
+  if (amount > env.adminAdjustLimitUsdt && !req.admin.isSuperAdmin()) {
+    throw new ApiError(403, `Adjustments above ${env.adminAdjustLimitUsdt} USDT need a super admin`, { amount: 'Above your limit' }, 'ADJUSTMENT_LIMIT')
+  }
   const deltaCents = (direction === 'add' ? 1 : -1) * toCents(amount)
   const before = await getBalanceCents(user._id)
   if (before + deltaCents < 0) {

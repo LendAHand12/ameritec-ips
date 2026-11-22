@@ -10,6 +10,8 @@ import { verifyPaymentProof } from '../services/bsc.service.js'
 import { checkBep20Order, nextOrderCode } from '../services/order.service.js'
 import { notifyPaymentNeedsReview } from '../services/telegram.service.js'
 
+const MAX_UNPAID_ORDERS = 5
+
 // Zelle is only offered to US (+1) phone numbers
 const canUseZelle = (user) => user.phone?.startsWith('+1')
 
@@ -135,6 +137,12 @@ export async function createOrder(req, res) {
   if (amountCents < minCents) {
     const msg = `Minimum ${firstPurchase ? 'first purchase' : 'purchase'} is ${fromCents(minCents).toFixed(2)} USDT`
     throw new ApiError(400, msg, { shares: msg })
+  }
+
+  // Unpaid orders can't pile up without limit
+  const unpaid = await Order.countDocuments({ user: req.user._id, status: { $in: [ORDER_STATUS.AWAITING_PAYMENT, ORDER_STATUS.PAYING] } })
+  if (unpaid >= MAX_UNPAID_ORDERS) {
+    throw new ApiError(409, `You already have ${unpaid} unpaid orders. Pay or cancel one before creating another.`, undefined, 'TOO_MANY_UNPAID_ORDERS')
   }
 
   const order = await Order.create({

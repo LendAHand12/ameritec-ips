@@ -50,6 +50,7 @@ export default function AdminParametersPage() {
   const [meta, setMeta] = useState(null)
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
+  const [twoFactorCode, setTwoFactorCode] = useState('')
   const [uploading, setUploading] = useState(false)
   const [qrVersion, setQrVersion] = useState(0)
   const qrInput = useRef(null)
@@ -62,7 +63,7 @@ export default function AdminParametersPage() {
       withdrawal: data.withdrawal,
       payment: { bep20: data.payment.bep20, zelle },
     })
-    setMeta({ hasQr, updatedAt: data.updatedAt })
+    setMeta({ hasQr, updatedAt: data.updatedAt, savedAddress: (data.payment.bep20.address ?? '').toLowerCase() })
   }
 
   useEffect(() => {
@@ -88,8 +89,9 @@ export default function AdminParametersPage() {
     setSaving(true)
     setErrors({})
     try {
-      const { data } = await adminService.updateSettings(form)
+      const { data } = await adminService.updateSettings({ ...form, ...(addressChanged && { twoFactorCode }) })
       applyServerData(data)
+      setTwoFactorCode('')
       toast.success('Parameters saved')
     } catch (err) {
       setErrors(err.details ?? {})
@@ -98,6 +100,9 @@ export default function AdminParametersPage() {
       setSaving(false)
     }
   }
+
+  // Moving where customer payments go needs a fresh authenticator code
+  const addressChanged = !!form && !!meta && form.payment.bep20.address.toLowerCase() !== meta.savedAddress
 
   const uploadQr = async (e) => {
     const file = e.target.files?.[0]
@@ -291,6 +296,11 @@ export default function AdminParametersPage() {
               spellCheck={false}
             />
           </Field>
+          {addressChanged && (
+            <Field label="Authenticator code" hint="You are changing the receiving wallet. Enter the current 6-digit code from your authenticator app." error={errors.twoFactorCode}>
+              <Input size="lg" value={twoFactorCode} onChange={(e) => setTwoFactorCode(e.target.value.replace(/D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" placeholder="123456" className="font-mono text-sm" />
+            </Field>
+          )}
         </Section>
 
         <Section

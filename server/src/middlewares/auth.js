@@ -1,6 +1,7 @@
 import Admin from '../models/Admin.js'
 import User, { ACCOUNT_STATUS, USER_STATUS } from '../models/User.js'
 import ApiError from '../utils/ApiError.js'
+import { isAdminIpAllowed } from './adminIp.js'
 import { TOKEN_PURPOSE, verifyToken } from '../utils/tokens.js'
 
 export const SESSION_COOKIE = 'token'
@@ -41,14 +42,23 @@ export async function protectAdmin(req, res, next) {
   const token = req.cookies?.[ADMIN_SESSION_COOKIE]
   if (!token) throw new ApiError(401, 'Not authenticated', undefined, 'ADMIN_UNAUTHENTICATED')
 
-  const { sub } = verifyToken(token, TOKEN_PURPOSE.ADMIN_SESSION, {
+  const { sub, iat } = verifyToken(token, TOKEN_PURPOSE.ADMIN_SESSION, {
     code: 'ADMIN_UNAUTHENTICATED',
     message: 'Session expired',
   })
   const admin = await Admin.findById(sub)
-  if (!admin?.isActive) {
+  // A password reset signs the admin out everywhere
+  const passwordChanged = admin?.passwordChangedAt && iat < Math.floor(admin.passwordChangedAt.getTime() / 1000)
+  if (!admin?.isActive || passwordChanged) {
     res.clearCookie(ADMIN_SESSION_COOKIE)
     throw new ApiError(401, 'Not authenticated', undefined, 'ADMIN_UNAUTHENTICATED')
+  }
+  // The IP whitelist applies to the whole session, not just sign-in: a stolen cookie is useless from elsewhere
+  if (!isAdminIpAllowed(req.ip)) throw new ApiError(403, 'Admin access is not allowed from this IP address', undefined, 'IP_NOT_ALLOWED')
+  // Every admin must use an authenticator app; until it is on, only the screens that set it up work
+  const settingUpTwoFactor = req.path.startsWith('/me/2fa') || req.path === '/auth/me'
+  if (!admin.twoFactor?.enabled && !settingUpTwoFactor) {
+    throw new ApiError(403, 'Turn on two-factor authentication to use the admin portal', undefined, 'ADMIN_2FA_REQUIRED')
   }
 
   req.admin = admin

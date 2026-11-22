@@ -7,8 +7,17 @@ import ApiError from '../utils/ApiError.js'
 import { fromCents } from '../utils/money.js'
 import { verifyTwoFactorCode } from './twoFactor.service.js'
 import { notifyWithdrawalRequested } from './telegram.service.js'
+import { sendWithdrawalRequestedEmail } from './mail.service.js'
 
 export const BEP20_ADDRESS = /^0x[0-9a-fA-F]{40}$/
+/** When withdrawals open up again after the payout wallet was last set (null = no waiting). */
+export function walletCooldownEnds(user) {
+  const changedAt = user.withdrawalWallet?.updatedAt
+  if (!changedAt) return null
+  const ends = new Date(changedAt.getTime() + env.withdrawal.walletCooldownHours * 60 * 60 * 1000)
+  return ends > new Date() ? ends : null
+}
+
 export const minWithdrawalCents = (settings) => Math.round((settings?.withdrawal?.minUsdt ?? env.withdrawal.minUsdt) * 100)
 
 /** Sensitive actions (saving a wallet, withdrawing) need a fresh authenticator code. */
@@ -48,6 +57,11 @@ export async function requestWithdrawal(user, amountCents) {
   }
   const address = user.withdrawalWallet?.address
   if (!address) throw new ApiError(400, 'Add a withdrawal wallet first', { address: 'No withdrawal wallet saved' }, 'NO_WALLET')
+  // A just-changed wallet can't be cashed out at once: whoever hijacked a session gets no instant payout, the owner gets time to notice
+  const cooldownEnds = walletCooldownEnds(user)
+  if (cooldownEnds) {
+    throw new ApiError(403, `For your security, withdrawals are paused for ${env.withdrawal.walletCooldownHours} hours after the withdrawal wallet is changed. You can withdraw from ${cooldownEnds.toISOString()}.`, { availableAt: cooldownEnds }, 'WALLET_COOLDOWN')
+  }
   const settings = await getSettings()
   const minCents = minWithdrawalCents(settings)
   if (amountCents < minCents) {
@@ -66,5 +80,6 @@ export async function requestWithdrawal(user, amountCents) {
   }
 
   notifyWithdrawalRequested(withdrawal, user)
+  sendWithdrawalRequestedEmail(user, withdrawal).catch((err) => console.error('Failed to send withdrawal email:', err.message))
   return withdrawal
 }

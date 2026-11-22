@@ -37,7 +37,6 @@ const router = Router()
 router.use(protect)
 
 router.get('/', account.getAccount)
-router.get('/face-image', account.getFaceImage)
 router.get('/identity-image/:side', account.getIdentityImage)
 router.post('/identity-photo/:side', authLimiter, kycUpload.single('photo'), account.uploadIdentityPhoto)
 router.patch('/phone', otpLimiter, validate(updatePhoneSchema), account.updatePhone)

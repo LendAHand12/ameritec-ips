@@ -19,10 +19,10 @@ import { exportUsers, listUsers } from '@/services/admin.service'
 const PAGE_SIZE = 10
 const FILTER_KEYS = ['q', 'kycStatus', 'emailStatus', 'faceStatus', 'accountStatus', 'registeredWithin', 'submittedWithin']
 const FACE_FILTER = [
-  { value: 'pending', label: 'Face scan: to review' },
-  { value: 'none', label: 'Face scan: not added' },
-  { value: 'approved', label: 'Face scan: approved' },
-  { value: 'rejected', label: 'Face scan: rejected' },
+  { value: 'pending', label: 'Identity review: to review' },
+  { value: 'none', label: 'Identity review: not added' },
+  { value: 'approved', label: 'Identity review: approved' },
+  { value: 'rejected', label: 'Identity review: rejected' },
 ]
 
 const TABS = [
@@ -190,7 +190,7 @@ export default function AdminUsersPage() {
           </span>
           <span className="flex-1 text-title">
             <span className="font-bold">
-              {stats.facePending} face scan{stats.facePending > 1 ? 's' : ''} awaiting review
+              {stats.facePending} identity review{stats.facePending > 1 ? 's' : ''} awaiting review
             </span>
             <span className="text-muted-foreground"> · approving one releases the commission it was holding back</span>
           </span>
@@ -239,8 +239,8 @@ export default function AdminUsersPage() {
               onChange={(v) => setParams({ kycStatus: v })}
             />
             <FilterSelect
-              label="Face scan"
-              allLabel="All Face Scans"
+              label="Identity review"
+              allLabel="All Identity Reviews"
               options={FACE_FILTER}
               value={filters.faceStatus}
               onChange={(v) => setParams({ faceStatus: v })}
@@ -314,7 +314,7 @@ export default function AdminUsersPage() {
                     <td className={td}>
                       {u.faceStatus === 'pending' && (
                         <StatusBadge tone="warning" icon={false} className="mb-1.5 block w-fit">
-                          Face scan to review
+                          Identity review to review
                         </StatusBadge>
                       )}
                       {u.emailVerified ? (

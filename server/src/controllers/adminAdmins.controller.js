@@ -85,6 +85,7 @@ export async function updateAdmin(req, res) {
 export async function resetAdminPassword(req, res) {
   const admin = await findManageableOrThrow(req)
   admin.password = req.body.password
+  admin.passwordChangedAt = new Date() // ends their current sessions
   await admin.save()
   describeAudit(req, { record: adminRecord(admin), description: 'Password reset by a super admin' })
   res.json({ data: toDto(admin) })

@@ -9,7 +9,6 @@ import { VI, dateRange, sendExcel, stamp } from '../utils/excel.js'
 import { sendAccountApprovedEmail, sendAccountRejectedEmail } from '../services/mail.service.js'
 import { describeAudit, investorOf } from '../services/audit.service.js'
 import { releasePendingCommissions } from '../services/commission.service.js'
-import { sendFaceImage } from '../services/facetec.service.js'
 import WalletTransaction, { getWalletSummary } from '../models/WalletTransaction.js'
 import { getSettings } from '../models/Setting.js'
 import { roundShares } from '../utils/shares.js'
@@ -220,10 +219,9 @@ export async function getUser(req, res) {
 
 export async function getIdentityImage(req, res) {
   const { id, side } = req.params
-  if (!IMAGE_FIELDS[side] && side !== 'face') throw new ApiError(404, 'Image not found')
+  if (!IMAGE_FIELDS[side]) throw new ApiError(404, 'Image not found')
 
   const user = await findUserOrThrow(id, { allowDeleted: true })
-  if (side === 'face') return sendFaceImage(res, user)
   const filename = user.identity?.[IMAGE_FIELDS[side]]
   if (!filename) throw new ApiError(404, 'Image not found')
 
@@ -402,11 +400,11 @@ export async function approveFace(req, res) {
   describeAudit(req, { record: { type: 'user', id: req.params.id } })
   const user = await findUserOrThrow(req.params.id)
   assertThreePhotos(user)
-  if (user.face?.status !== FACE_STATUS.PENDING) throw new ApiError(409, 'There is no face scan waiting for review')
+  if (user.face?.status !== FACE_STATUS.PENDING && user.face?.status !== FACE_STATUS.NONE) throw new ApiError(409, 'There is no identity review waiting')
   describeAudit(req, {
     investor: investorOf(user),
     record: userRecord(user),
-    description: `Face scan of ${user.fullName} approved`,
+    description: `Identity photos of ${user.fullName} approved`,
     changes: [{ field: 'Face scan', from: user.face.status, to: FACE_STATUS.APPROVED }],
   })
 

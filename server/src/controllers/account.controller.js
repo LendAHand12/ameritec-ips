@@ -10,7 +10,6 @@ import { SESSION_COOKIE } from '../middlewares/auth.js'
 import { TOKEN_PURPOSE, signToken, verifyToken } from '../utils/tokens.js'
 import { generateTwoFactorSecret, verifyTwoFactorCode } from '../services/twoFactor.service.js'
 import { assertSensitiveAuth, assertTwoFactor } from '../services/withdrawal.service.js'
-import { hasFaceImage, sendFaceImage } from '../services/facetec.service.js'
 
 const REMEMBER_ME_EXPIRES_IN = '30d'
 
@@ -62,7 +61,7 @@ export async function getAccount(req, res) {
         submittedAt: user.face?.submittedAt ?? null,
         reviewedAt: user.face?.reviewedAt ?? null,
         rejectionReason: user.face?.status === FACE_STATUS.REJECTED ? (user.face?.rejectionReason ?? null) : null,
-        hasImage: hasFaceImage(user),
+        hasImage: false,
       },
     },
     security: {
@@ -74,11 +73,11 @@ export async function getAccount(req, res) {
 
 const PHOTO_FIELDS = { front: 'frontImage', back: 'backImage', selfie: 'supportingImage' }
 
-// Once all 3 photos are in, they are locked: nothing can be added or replaced from the account any more
+// Once all 3 photos are in they are locked while they wait for / after admin approval. Only a rejection reopens them.
 const identityPhotos = (user) => {
   const photos = { front: !!user.identity?.frontImage, back: !!user.identity?.backImage, selfie: !!user.identity?.supportingImage }
   const complete = photos.front && photos.back && photos.selfie
-  return { ...photos, complete, locked: complete }
+  return { ...photos, complete, locked: complete && user.face?.status !== FACE_STATUS.REJECTED }
 }
 
 /**
@@ -98,6 +97,10 @@ export async function uploadIdentityPhoto(req, res) {
   }
   const previous = user.identity?.[field]
   user.identity[field] = req.file.filename
+  // A complete set of photos goes to the admins for review (again, after a rejection)
+  if (identityPhotos(user).complete && user.face?.status !== FACE_STATUS.APPROVED) {
+    user.face = { status: FACE_STATUS.PENDING, submittedAt: new Date() }
+  }
   await user.save()
   if (previous) await fs.promises.unlink(path.join(path.resolve(env.kyc.dir), path.basename(previous))).catch(() => {})
   res.status(201).json({ photos: identityPhotos(user) })
@@ -110,11 +113,6 @@ export async function getIdentityImage(req, res) {
   if (!filename) throw new ApiError(404, 'Image not found')
   res.set('Cache-Control', 'private, no-store')
   res.sendFile(path.basename(filename), { root: path.resolve(env.kyc.dir) })
-}
-
-/** The signed-in user's own face scan photo. */
-export async function getFaceImage(req, res) {
-  await sendFaceImage(res, req.user)
 }
 
 /** Changes the phone number used for sign-in. Needs a fresh authenticator code. */

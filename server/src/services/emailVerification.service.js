@@ -47,15 +47,15 @@ export async function confirmVerificationCode(user, code) {
   if (!ev?.codeHash || ev.expiresAt < new Date()) {
     throw new ApiError(400, 'Code has expired, please request a new one', undefined, 'CODE_EXPIRED')
   }
-  if (ev.attempts >= MAX_ATTEMPTS) {
+  // Count the attempt first, atomically: parallel guesses can't all slip under the limit
+  const claimed = await user.constructor.updateOne({ _id: user._id, 'emailVerification.attempts': { $lt: MAX_ATTEMPTS } }, { $inc: { 'emailVerification.attempts': 1 } })
+  if (!claimed.modifiedCount) {
     throw new ApiError(400, 'Too many incorrect attempts, please request a new code', undefined, 'CODE_LOCKED')
   }
 
   const expected = Buffer.from(ev.codeHash, 'hex')
   const actual = Buffer.from(hashCode(user._id, code), 'hex')
   if (!crypto.timingSafeEqual(expected, actual)) {
-    ev.attempts += 1
-    await user.save()
     throw new ApiError(400, 'Incorrect code', { code: 'Incorrect code' }, 'CODE_INVALID')
   }
 

@@ -87,3 +87,30 @@ export function sendAccountRejectedEmail(user) {
     `),
   })
 }
+
+export function sendWalletChangedEmail(user, address, cooldownHours) {
+  return sendMail({
+    to: user.email,
+    subject: `Your ${env.appName} withdrawal wallet was changed`,
+    html: layout(`
+      <p>Hi ${escapeHtml(user.fullName)},</p>
+      <p>The wallet where your commission is paid was set to:</p>
+      <p style="font-family:monospace;word-break:break-all">${escapeHtml(address)}</p>
+      <p>For your safety, withdrawals are paused for ${cooldownHours} hours after a wallet change.</p>
+      <p><b>If this wasn't you</b>, sign in and change your password right away, then contact support.</p>
+    `),
+  })
+}
+
+export function sendWithdrawalRequestedEmail(user, withdrawal) {
+  return sendMail({
+    to: user.email,
+    subject: `Withdrawal request ${withdrawal.code} received`,
+    html: layout(`
+      <p>Hi ${escapeHtml(user.fullName)},</p>
+      <p>We received your request to withdraw <b>${(withdrawal.amountCents / 100).toFixed(2)} USDT</b> to:</p>
+      <p style="font-family:monospace;word-break:break-all">${escapeHtml(withdrawal.address)}</p>
+      <p><b>If this wasn't you</b>, change your password immediately and contact support before it is processed.</p>
+    `),
+  })
+}

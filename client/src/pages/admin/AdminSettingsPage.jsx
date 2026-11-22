@@ -294,7 +294,9 @@ function RolesTab({ admins, roles, modules, onCreate, onEdit, onChanged }) {
 
 /** Super admin view: admins, roles and security. */
 function SuperAdminSettings() {
-  const [tab, setTab] = useState(TABS[0])
+  const { admin } = useAdminAuth()
+  // Until two-factor is on, the Security tab is the only thing to do here
+  const [tab, setTab] = useState(admin?.twoFactor?.enabled ? TABS[0] : 'Security')
   const [deleting, setDeleting] = useState(null)
   const [deletingBusy, setDeletingBusy] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)

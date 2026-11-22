@@ -8,5 +8,7 @@ export default function AdminProtectedRoute() {
 
   if (loading) return <FullPageSpinner />
   if (!admin) return <Navigate to="/admin/login" replace state={{ from: location }} />
+  // Every admin must have two-factor on: until then the only usable screen is Settings → Security
+  if (!admin.twoFactor?.enabled && location.pathname !== '/admin/settings') return <Navigate to="/admin/settings" replace state={{ requireTwoFactor: true }} />
   return <Outlet />
 }

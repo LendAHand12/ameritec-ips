@@ -15,7 +15,7 @@ const FACE = {
   approved: { label: 'Face ✓', tone: 'success' },
   pending: { label: 'Face to review', tone: 'warning' },
   rejected: { label: 'Face rejected', tone: 'danger' },
-  none: { label: 'No face scan', tone: 'neutral' },
+  none: { label: 'No identity review', tone: 'neutral' },
 }
 
 function Body({ userId, onOpenUser }) {

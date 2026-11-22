@@ -13,12 +13,11 @@ import StatusBadge from '@/components/dashboard/StatusBadge'
 import { useAsync } from '@/hooks/useAsync'
 import { useAuth } from '@/hooks/useAuth'
 import { DOCUMENT_TYPE_LABEL, KYC_STATUS } from '@/lib/adminUsers'
-import { formatDateTime, formatDateTime24 } from '@/lib/format'
+import { formatDateTime24 } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { faceImageUrl, getAccount, getSession, identityImageUrl, signOutOtherSessions, uploadIdentityPhoto } from '@/services/account.service'
+import { getAccount, getSession, identityImageUrl, signOutOtherSessions, uploadIdentityPhoto } from '@/services/account.service'
 import { ACCEPTED_IMAGE_TYPES, MAX_IMAGE_SIZE_MB, validateImageFile } from '@/components/auth/DocumentUpload'
 import SelfieSample, { SELFIE_SAMPLE_SRC } from '@/components/auth/SelfieSample'
-import { startFaceScan } from '@/services/kyc.service'
 
 const TABS = [
   { value: 'profile', label: 'Profile', icon: UserRoundIcon },
@@ -122,7 +121,7 @@ function ProfileTab({ account, onEdit }) {
 }
 
 const FACE_STATUS = {
-  none: { label: 'Not added', tone: 'neutral' },
+  none: { label: 'Not submitted', tone: 'neutral' },
   pending: { label: 'Under review', tone: 'warning' },
   approved: { label: 'Verified', tone: 'success' },
   rejected: { label: 'Rejected', tone: 'danger' },
@@ -207,7 +206,7 @@ function IdentityPhotos({ photos, onChanged }) {
     try {
       const { photos: next } = await uploadIdentityPhoto(side, file)
       setVersion(Date.now())
-      toast.success(next.complete ? 'All 3 photos submitted — they are now locked' : 'Photo saved')
+      toast.success(next.complete ? 'All 3 photos submitted — our team will review them' : 'Photo saved')
       onChanged()
     } catch (err) {
       toast.error(err.details?.photo ?? err.message)
@@ -226,8 +225,8 @@ function IdentityPhotos({ photos, onChanged }) {
       </p>
       <p className="pt-1 text-caption text-muted-foreground">
         {photos.locked
-          ? 'All 3 photos are submitted and locked. They can’t be changed here — contact support if something is wrong.'
-          : 'Your account can’t be approved until all 3 photos are submitted. Until then you can add the missing photo and replace the others. Once all 3 are in, they are locked.'}
+          ? 'All 3 photos are submitted and locked while they are reviewed. They can’t be changed here — contact support if something is wrong.'
+          : 'Your identity can’t be approved until all 3 photos are submitted. You can add the missing photo and replace the others; once all 3 are in they go to our team for review.'}
       </p>
       <div className="mt-4 grid gap-5 sm:grid-cols-3 sm:gap-6">
         {tiles.map(([side, label]) => (
@@ -239,11 +238,9 @@ function IdentityPhotos({ photos, onChanged }) {
   )
 }
 
-function IdentityTab({ account, onAddFace, startingFace, onChanged }) {
+function IdentityTab({ account, onChanged }) {
   const { identity, profile } = account
   const kyc = KYC_STATUS[profile.status]
-  // Hidden if the photo can't be loaded (e.g. the face scan host is unreachable)
-  const [faceImageFailed, setFaceImageFailed] = useState(false)
   return (
     <>
       <SectionHeader title="Identity Verification" description="The identity documents you submitted when you joined." />
@@ -267,36 +264,19 @@ function IdentityTab({ account, onAddFace, startingFace, onChanged }) {
           </span>
           <div className="min-w-0 flex-1">
             <p className="flex flex-wrap items-center gap-2 text-title font-bold">
-              Face scan
+              Identity review
               <StatusBadge tone={FACE_STATUS[identity.face.status].tone} icon={false} className="h-6">
                 {FACE_STATUS[identity.face.status].label}
               </StatusBadge>
             </p>
             <p className="pt-1 text-caption text-muted-foreground">
               {identity.face.status === 'approved' && `Verified${identity.face.reviewedAt ? ` on ${formatDateTime24(identity.face.reviewedAt)}` : ''}.`}
-              {identity.face.status === 'pending' && `Submitted ${formatDateTime24(identity.face.submittedAt)} — our team will review it shortly.`}
-              {identity.face.status === 'rejected' && `Not approved${identity.face.rejectionReason ? `: ${identity.face.rejectionReason}` : ''}. Please take a new photo.`}
-              {identity.face.status === 'none' && 'Optional for buying shares, but needed to withdraw commission — and the commission your referrer earns from your purchases is held until it’s approved. You’ll be taken to our secure face scan page and brought back here.'}
+              {identity.face.status === 'pending' && `Submitted ${formatDateTime24(identity.face.submittedAt)} — our team will review your photos shortly.`}
+              {identity.face.status === 'rejected' && `Not approved${identity.face.rejectionReason ? `: ${identity.face.rejectionReason}` : ''}. Please upload new photos below.`}
+              {identity.face.status === 'none' && 'Upload all 3 photos below. Once our team approves them you can withdraw commission, and the commission your referrer earns from your purchases is released.'}
             </p>
           </div>
-          {(identity.face.status === 'none' || identity.face.status === 'rejected') && (
-            <Button className="font-semibold" onClick={onAddFace} disabled={startingFace}>
-              {startingFace && <Spinner />}
-              {identity.face.status === 'rejected' ? 'Try again' : 'Add face scan'}
-            </Button>
-          )}
         </div>
-        {identity.face.hasImage && !faceImageFailed && (
-          <figure className="mt-4 w-full max-w-[240px] space-y-1">
-            <img
-              src={faceImageUrl()}
-              alt="Your face scan"
-              className="aspect-[3/2] w-full rounded-lg border bg-muted object-contain"
-              onError={() => setFaceImageFailed(true)}
-            />
-            {identity.face.submittedAt && <figcaption className="text-caption text-muted-foreground">Registered {formatDateTime(identity.face.submittedAt)}</figcaption>}
-          </figure>
-        )}
       </div>
       <div className="mt-[18.75px] flex items-start gap-3 rounded-lg bg-muted p-4">
         <ShieldCheckIcon className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
@@ -455,24 +435,12 @@ export default function AccountPage() {
   const [reloadKey, setReloadKey] = useState(0)
   const { data: account, error } = useAsync(getAccount, [reloadKey])
   const [dialog, setDialog] = useState(null) // 'contact' | 'password' | 'twofa'
-  const [startingFace, setStartingFace] = useState(false)
 
   const checks = securityChecks(user)
   const score = scoreLabel(checks.filter((c) => c.ok).length / checks.length)
   const reload = () => {
     setDialog(null)
     setReloadKey((k) => k + 1)
-  }
-  // Hands the browser to the FaceTec page; it returns to /user/kyc-callback when the scan is done
-  const beginFaceScan = async () => {
-    setStartingFace(true)
-    try {
-      const { url } = await startFaceScan()
-      window.location.assign(url)
-    } catch (err) {
-      toast.error(err.message)
-      setStartingFace(false)
-    }
   }
   // Two-factor changes how sensitive actions ask for confirmation everywhere, so refresh the signed-in user too
   const reloadAfterTwoFactor = async () => {
@@ -536,7 +504,7 @@ export default function AccountPage() {
 
           <Panel className="p-[25px]">
             {tab === 'profile' && <ProfileTab account={account} onEdit={() => setDialog('contact')} />}
-            {tab === 'identity' && <IdentityTab account={account} onAddFace={beginFaceScan} startingFace={startingFace} onChanged={reload} />}
+            {tab === 'identity' && <IdentityTab account={account} onChanged={reload} />}
             {tab === 'security' && <SecurityTab account={account} onChangePassword={() => setDialog('password')} onToggleTwoFactor={() => setDialog('twofa')} />}
             {tab === 'sessions' && <SessionsTab />}
           </Panel>

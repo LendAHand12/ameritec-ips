@@ -9,7 +9,7 @@ export const SUPPORT_TABS = [
 
 export const SUPPORT_CATEGORIES = [
   { value: 'kyc', label: 'Registration & KYC', icon: ShieldCheckIcon },
-  { value: 'face_2fa', label: 'Face Scan & 2FA', icon: CheckIcon },
+  { value: 'face_2fa', label: 'Identity Review & 2FA', icon: CheckIcon },
   { value: 'payments', label: 'USDT & Zelle Payments', icon: WalletIcon },
   { value: 'share_transactions', label: 'Share Transactions', icon: ArrowLeftRightIcon },
   { value: 'referral', label: 'Referral & Commission', icon: UsersIcon },
@@ -53,7 +53,7 @@ export function mergeImageFiles(files, picked) {
 }
 
 /** Popular searches shown under the search box. */
-export const POPULAR_SEARCHES = ['KYC rejected', 'Face Scan failed', '2FA code', 'USDT payment', 'Transaction failed', 'Commission missing']
+export const POPULAR_SEARCHES = ['KYC rejected', 'Identity Review failed', '2FA code', 'USDT payment', 'Transaction failed', 'Commission missing']
 
 export function searchArticles(articles, query, category) {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)

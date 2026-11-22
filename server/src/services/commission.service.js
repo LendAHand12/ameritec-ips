@@ -1,5 +1,5 @@
 import WalletTransaction, { COMMISSION_STATUS } from '../models/WalletTransaction.js'
-import User, { USER_STATUS } from '../models/User.js'
+import User, { FACE_STATUS, USER_STATUS } from '../models/User.js'
 
 /** The user's face scan was reviewed and approved by an admin. */
 export const isFaceApproved = (user) => !!user?.faceVerified
@@ -38,6 +38,24 @@ export async function migrateWallet() {
   const approved = (await User.find({ _id: { $in: earners }, status: USER_STATUS.APPROVED }).select('_id')).map((u) => u._id)
   await WalletTransaction.collection.updateMany({ ...legacy, user: { $in: approved } }, { $set: { status: COMMISSION_STATUS.AVAILABLE } })
   await WalletTransaction.collection.updateMany(legacy, { $set: { status: COMMISSION_STATUS.PENDING } })
+}
+
+/**
+ * The face scan was replaced by an admin review of the 3 identity photos: accounts that already uploaded all 3
+ * (and were never reviewed) now wait in the review queue.
+ */
+export async function migrateIdentityReview() {
+  await User.updateMany(
+    {
+      deletedAt: null,
+      faceVerified: { $ne: true },
+      $or: [{ 'face.status': FACE_STATUS.NONE }, { 'face.status': { $exists: false } }],
+      'identity.frontImage': { $exists: true, $ne: null },
+      'identity.backImage': { $exists: true, $ne: null },
+      'identity.supportingImage': { $exists: true, $ne: null },
+    },
+    { $set: { 'face.status': FACE_STATUS.PENDING, 'face.submittedAt': new Date() } },
+  )
 }
 
 /**

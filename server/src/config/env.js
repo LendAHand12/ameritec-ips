@@ -30,15 +30,15 @@ const env = {
   withdrawal: {
     // Smallest commission payout a user can request
     minUsdt: Number(process.env.MIN_WITHDRAWAL_USDT ?? 10),
+    // After the payout wallet is changed, withdrawals stay blocked this long (hours) so a hijacked session can't drain it at once
+    walletCooldownHours: Number(process.env.WITHDRAWAL_WALLET_COOLDOWN_HOURS ?? 48),
   },
-  // Face scan runs on a separate FaceTec host: the browser is sent there and comes back to /user/kyc-callback
-  facetec: {
-    baseUrl: process.env.FACETEC_BASE_URL?.replace(/\/+$/, ''),
-    // Liveness API that serves the scan photo for a transaction (GET /api/liveness/image?tid=…)
-    apiHost: process.env.FACETEC_HOST?.replace(/\/+$/, ''),
-    // false (default): a successful scan still waits for an admin to approve it, then commission is released
-    autoApprove: process.env.FACETEC_AUTO_APPROVE === 'true',
-  },
+  // Largest balance adjustment a non-super admin may make in one go (USDT)
+  adminAdjustLimitUsdt: Number(process.env.ADMIN_ADJUST_LIMIT_USDT ?? 1000),
+  // Unverified sign-ups (and their ID photos) are deleted after this many days
+  unverifiedAccountDays: Number(process.env.UNVERIFIED_ACCOUNT_DAYS ?? 3),
+  // Key for encrypting 2FA secrets in the database (any long random string). Falls back to a key derived from JWT_SECRET.
+  dataKey: process.env.DATA_ENCRYPTION_KEY,
   // Admin alerts (new payments to verify). Leave empty to disable.
   telegram: {
     botToken: process.env.TELEGRAM_BOT_TOKEN,
@@ -61,10 +61,21 @@ const env = {
   supportDir: process.env.SUPPORT_FILE_DIR ?? 'storage/support',
   kyc: {
     dir: process.env.KYC_DIR ?? 'storage/kyc',
-    maxSizeMB: Number(process.env.KYC_MAX_SIZE_MB ?? 10),
+    maxSizeMB: Number(process.env.KYC_MAX_SIZE_MB ?? 5),
   },
 }
 
 if (!env.jwt.secret) throw new Error('JWT_SECRET is not set')
+if (env.jwt.secret.length < 32) throw new Error('JWT_SECRET must be at least 32 characters')
+
+// Refuse to run a misconfigured production: these settings silently weaken security
+if (env.isProd) {
+  const problems = []
+  if (!env.clientUrl.startsWith('https://')) problems.push('CLIENT_URL must be an https:// URL')
+  if (!env.adminIpWhitelist.length) problems.push('ADMIN_IP_WHITELIST must list the IPs allowed to sign in to the admin portal')
+  if (problems.length) throw new Error('Unsafe production configuration: ' + problems.join('; '))
+} else if (process.env.NODE_ENV !== 'development') {
+  console.warn('⚠️  NODE_ENV is not "production": cookies are not Secure and the admin IP whitelist is relaxed. Set NODE_ENV=production when deploying.')
+}
 
 export default env

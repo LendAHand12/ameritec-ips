@@ -225,7 +225,7 @@ function WithdrawDialog({ open, wallet, onClose, onDone }) {
   )
 }
 
-/** Which referrals are holding commission back (their purchase is fine, but their face scan isn't approved yet). */
+/** Which referrals are holding commission back (their purchase is fine, but their identity review isn't approved yet). */
 function PendingList() {
   const { data } = useAsync(() => listCommissions({ status: 'pending', limit: 5 }), [])
   if (!data) return <Spinner className="mx-auto my-3 size-4 text-muted-foreground" />
@@ -237,7 +237,7 @@ function PendingList() {
             <span className="font-semibold">{c.member}</span>
             <span className="text-muted-foreground">
               {' '}
-              · {c.orderCode} · waiting for their face scan to be approved
+              · {c.orderCode} · waiting for their identity review to be approved
             </span>
           </span>
           <span className="font-bold text-warning tabular-nums">+{formatUsdt(c.amount)} USDT</span>
@@ -271,11 +271,11 @@ export default function CommissionWallet({ onChanged }) {
     )
   }
   const { balance } = wallet
-  // Withdrawing needs the user's own approved face scan; everything else (buying, viewing) works without it
+  // Withdrawing needs the user's own approved identity review; everything else (buying, viewing) works without it
   const faceReady = wallet.canWithdraw !== false
   const canWithdraw = faceReady && !!wallet.address && balance.available >= wallet.minWithdrawal
   const withdrawHint = !faceReady
-    ? 'Your face scan must be approved before you can withdraw'
+    ? 'Your identity review must be approved before you can withdraw'
     : wallet.address && !canWithdraw
       ? `Minimum withdrawal is ${formatUsdt(wallet.minWithdrawal)} USDT`
       : undefined
@@ -306,7 +306,7 @@ export default function CommissionWallet({ onChanged }) {
           tone="warning"
           label="Pending — waiting for verification"
           value={formatUsdt(balance.pending)}
-          note={balance.pending > 0 ? 'Released when your referrals’ face scans are approved' : 'Nothing waiting right now'}
+          note={balance.pending > 0 ? 'Released when your referrals’ identity reviews are approved' : 'Nothing waiting right now'}
         />
         <Stat
           icon={BanknoteIcon}
@@ -321,9 +321,9 @@ export default function CommissionWallet({ onChanged }) {
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/20 bg-primary-soft/60 p-3.5">
           <ScanFaceIcon className="size-[22px] shrink-0 text-primary" />
           <p className="min-w-0 flex-1 text-caption">
-            <span className="font-bold">Withdrawals need an approved face scan.</span>{' '}
+            <span className="font-bold">Withdrawals need an approved identity review.</span>{' '}
             {wallet.faceStatus === 'pending'
-              ? 'Your face scan is waiting for review — you can withdraw as soon as it’s approved.'
+              ? 'Your identity photos are waiting for review — you can withdraw as soon as it’s approved.'
               : 'Your commission keeps adding up in the meantime. Scan your face once and, after an admin approves it, you can withdraw.'}
           </p>
           {wallet.faceStatus !== 'pending' && (
@@ -340,7 +340,7 @@ export default function CommissionWallet({ onChanged }) {
             <InfoIcon className="mt-0.5 size-[18px] shrink-0 text-warning" />
             <span className="flex-1 text-caption text-[#75521d]">
               <span className="font-bold">{formatUsdt(balance.pending)} USDT is on hold.</span> Commission becomes withdrawable once the person who bought has
-              their face scan approved. See who it’s waiting for.
+              their identity review approved. See who it’s waiting for.
             </span>
             <ChevronDownIcon className={cn('mt-0.5 size-4 shrink-0 text-warning transition-transform', showPending && 'rotate-180')} />
           </button>

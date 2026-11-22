@@ -6,6 +6,7 @@ import ApiError from '../utils/ApiError.js'
 import { TOKEN_PURPOSE, signToken, verifyToken } from '../utils/tokens.js'
 import { ADMIN_SESSION_COOKIE } from '../middlewares/auth.js'
 import { describeAudit } from '../services/audit.service.js'
+import { assertNotLocked, clearFailures, recordFailure } from '../services/loginGuard.service.js'
 import { generateTwoFactorSecret, verifyTwoFactorCode } from '../services/twoFactor.service.js'
 
 // Compared against when the account doesn't exist so response time doesn't reveal it
@@ -14,9 +15,11 @@ const DUMMY_HASH = bcrypt.hashSync('dummy-password', 12)
 export async function login(req, res) {
   const { email, password } = req.body
 
-  const admin = await Admin.findOne({ email }).select('+password')
+  const admin = await Admin.findOne({ email }).select('+password +loginAttempts')
+  if (admin) assertNotLocked(admin)
   const passwordOk = admin ? await admin.comparePassword(password) : await bcrypt.compare(password, DUMMY_HASH).then(() => false)
   if (!admin || !passwordOk || !admin.isActive) {
+    if (admin) await recordFailure(Admin, admin._id)
     describeAudit(req, {
       action: 'admin.login_failed',
       actor: admin ?? undefined,
@@ -34,6 +37,7 @@ export async function login(req, res) {
   }
 
   describeAudit(req, { actor: admin, record: { type: 'admin', id: admin.id, ref: admin.email } })
+  await clearFailures(Admin, admin)
   await startSession(res, admin)
 }
 
@@ -55,15 +59,18 @@ async function startSession(res, admin) {
 /** Second step of sign-in for admins with two-factor on. */
 export async function loginTwoFactor(req, res) {
   const { sub } = verifyToken(req.body.loginToken, TOKEN_PURPOSE.ADMIN_LOGIN_2FA, { code: 'LOGIN_EXPIRED', message: 'Login session expired, please sign in again' })
-  const admin = await Admin.findById(sub).select('+twoFactor.secret +twoFactor.lastUsedStep')
+  const admin = await Admin.findById(sub).select('+twoFactor.secret +twoFactor.lastUsedStep +loginAttempts')
+  if (admin) assertNotLocked(admin)
   if (!admin?.isActive || !admin.twoFactor?.enabled) throw new ApiError(401, 'Login session expired, please sign in again', undefined, 'LOGIN_EXPIRED')
   const step = verifyTwoFactorCode(admin.twoFactor.secret, req.body.code, admin.twoFactor.lastUsedStep)
   if (step === null) {
+    await recordFailure(Admin, admin._id)
     describeAudit(req, { action: 'admin.login_failed', actor: admin, actorEmail: admin.email, description: 'Wrong two-factor code' })
     throw new ApiError(400, 'Incorrect code', { code: 'Incorrect code' }, 'CODE_INVALID')
   }
   admin.twoFactor.lastUsedStep = step
   describeAudit(req, { actor: admin, record: { type: 'admin', id: admin.id, ref: admin.email } })
+  await clearFailures(Admin, admin)
   await startSession(res, admin)
 }
 

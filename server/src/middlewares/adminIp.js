@@ -8,9 +8,12 @@ const normalizeIp = (ip = '') => ip.trim().replace(/^::ffff:/i, '')
  * Admin sign-in is only allowed from the IPs in ADMIN_IP_WHITELIST (comma-separated).
  * An empty list turns the check off, and so does NODE_ENV=development.
  */
-export function adminIpGuard(req, res, next) {
+export function isAdminIpAllowed(ip) {
   const { adminIpWhitelist, nodeEnv } = env
-  if (!adminIpWhitelist.length || nodeEnv === 'development') return next()
-  if (adminIpWhitelist.includes(normalizeIp(req.ip))) return next()
+  return !adminIpWhitelist.length || nodeEnv === 'development' || adminIpWhitelist.includes(normalizeIp(ip))
+}
+
+export function adminIpGuard(req, res, next) {
+  if (isAdminIpAllowed(req.ip)) return next()
   next(new ApiError(403, 'Admin sign-in is not allowed from this IP address', undefined, 'IP_NOT_ALLOWED'))
 }

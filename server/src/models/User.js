@@ -1,6 +1,7 @@
 import mongoose from 'mongoose'
 import bcrypt from 'bcryptjs'
 import { generateReferralCode } from '../utils/referralCode.js'
+import { decryptSecret, encryptSecret } from '../utils/secretBox.js'
 
 export const DOCUMENT_TYPES = ['national_id', 'passport', 'drivers_license']
 export const USER_STATUS = { PENDING: 'pending', APPROVED: 'approved', REJECTED: 'rejected' }
@@ -53,7 +54,7 @@ const userSchema = new mongoose.Schema(
 
     twoFactor: {
       enabled: { type: Boolean, default: false },
-      secret: { type: String, select: false },
+      secret: { type: String, select: false, get: decryptSecret, set: encryptSecret },
       // Last accepted TOTP time-step, prevents replaying the same code
       lastUsedStep: { type: Number, select: false },
     },
@@ -82,6 +83,8 @@ const userSchema = new mongoose.Schema(
     withdrawalWallet: { address: String, updatedAt: Date },
 
     passwordReset: { type: emailVerificationSchema, select: false },
+    // Wrong passwords / codes in a row; reaching the limit locks sign-in for a while (see loginGuard.service.js)
+    loginAttempts: { type: { count: { type: Number, default: 0 }, lockedUntil: Date }, select: false, _id: false },
     passwordChangedAt: Date,
     // "Sign out of other devices": sessions issued before this are no longer valid
     sessionsRevokedAt: Date,
@@ -92,6 +95,8 @@ const userSchema = new mongoose.Schema(
       transform(doc, ret) {
         delete ret.password
         delete ret.emailVerification
+        delete ret.loginAttempts
+        delete ret.passwordReset
         if (ret.face) {
           ret.face.hasImage = !!doc.face?.image // photos from before the FaceTec flow
           delete ret.face.image

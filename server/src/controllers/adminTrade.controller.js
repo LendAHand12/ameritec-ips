@@ -12,6 +12,8 @@ import { completeOrder } from '../services/order.service.js'
 import { toOrderDto } from './trade.controller.js'
 import { describeAudit, diff, investorOf, summarizeChanges } from '../services/audit.service.js'
 import User from '../models/User.js'
+import Admin from '../models/Admin.js'
+import { verifyTwoFactorCode } from '../services/twoFactor.service.js'
 
 const orderRecord = (o) => ({ type: 'order', id: String(o._id ?? o.id), ref: o.orderCode })
 
@@ -267,6 +269,17 @@ export async function updateSettings(req, res) {
   }
 
   const settings = await getSettings()
+  // Changing where every customer payment goes is the most valuable thing to hijack: ask for a fresh authenticator code
+  if (payment.bep20.address.toLowerCase() !== (settings.payment.bep20.address ?? '').toLowerCase()) {
+    const admin = await Admin.findById(req.admin._id).select('+twoFactor.secret +twoFactor.lastUsedStep')
+    const code = req.body.twoFactorCode
+    const step = code && admin?.twoFactor?.secret ? verifyTwoFactorCode(admin.twoFactor.secret, code, admin.twoFactor.lastUsedStep) : null
+    if (step === null) {
+      throw new ApiError(400, 'Enter a fresh authenticator code to change the receiving wallet', { twoFactorCode: 'Authenticator code required' }, 'TWO_FACTOR_REQUIRED')
+    }
+    admin.twoFactor.lastUsedStep = step
+    await admin.save()
+  }
   if (payment.zelle.enabled && !settings.payment.zelle.qrImage) {
     throw new ApiError(400, 'Upload the Zelle QR code to enable Zelle payments', { 'payment.zelle.enabled': 'Upload the QR code first' })
   }

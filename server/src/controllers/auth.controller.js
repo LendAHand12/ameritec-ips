@@ -9,6 +9,8 @@ import { TOKEN_PURPOSE, signToken, verifyToken } from '../utils/tokens.js'
 import { SESSION_COOKIE } from '../middlewares/auth.js'
 import { generateTwoFactorSecret, verifyTwoFactorCode } from '../services/twoFactor.service.js'
 import { confirmVerificationCode, issueVerificationCode } from '../services/emailVerification.service.js'
+import { assertNotLocked, clearFailures, recordFailure } from '../services/loginGuard.service.js'
+import { removeUnverifiedAccounts } from '../services/accountCleanup.service.js'
 import { RESEND_COOLDOWN_SECONDS, issuePasswordResetCode, resetPasswordWithCode } from '../services/passwordReset.service.js'
 
 // Compared against when the account doesn't exist so response time doesn't reveal it
@@ -22,8 +24,9 @@ async function assertAccountInfoAvailable({ email, phoneCountry, phoneNumber, re
   if (!phone) details.phoneNumber = 'Invalid phone number'
 
   const [emailTaken, phoneTaken, referrer] = await Promise.all([
-    User.exists({ email }),
-    phone ? User.exists({ phone }) : null,
+    // Only confirmed accounts block a sign-up: someone can't squat an email or number by registering it without owning it
+    User.exists({ email, emailVerified: true }),
+    phone ? User.exists({ phone, emailVerified: true }) : null,
     referralCode ? User.findOne({ referralCode, deletedAt: null }).select('_id fullName') : null,
   ])
 
@@ -111,6 +114,8 @@ export async function register(req, res) {
   }
 
   const { phone, referrer } = await assertAccountInfoAvailable(data)
+  // An earlier sign-up with this email / number that was never confirmed makes way for this one
+  await removeUnverifiedAccounts({ $or: [{ email: data.email }, { phone }] })
 
   const user = new User({
     fullName: data.fullName,
@@ -126,8 +131,8 @@ export async function register(req, res) {
       supportingImage: supporting?.filename,
     },
     twoFactor: twoFactor ? { enabled: true, secret: twoFactor.secret } : { enabled: false },
-    // The face scan is done after sign-in (Account & Security), on the FaceTec host
-    face: { status: FACE_STATUS.NONE },
+    // The 3 identity photos were just uploaded: an admin reviews them, and approval unlocks commission withdrawals
+    face: { status: FACE_STATUS.PENDING, submittedAt: new Date() },
     // Accounts work as soon as the email is verified; only the face scan is reviewed by an admin
     status: USER_STATUS.APPROVED,
     termsAcceptedAt: new Date(),
@@ -196,9 +201,11 @@ export async function login(req, res) {
       ? { email: req.body.email }
       : { phone: normalizePhone(req.body.phoneNumber, req.body.phoneCountry) ?? '__invalid__' }
 
-  const user = await User.findOne(query).select('+password')
+  const user = await User.findOne(query).select('+password +loginAttempts')
+  if (user) assertNotLocked(user)
   const passwordOk = user ? await user.comparePassword(password) : await bcrypt.compare(password, DUMMY_HASH).then(() => false)
   if (!user || !passwordOk) {
+    if (user) await recordFailure(User, user._id)
     throw new ApiError(401, 'Incorrect email/phone number or password', undefined, 'INVALID_CREDENTIALS')
   }
 
@@ -218,6 +225,7 @@ export async function login(req, res) {
     return res.json({ requiresTwoFactor: true, loginToken })
   }
 
+  await clearFailures(User, user)
   startSession(res, user, { remember })
 }
 
@@ -228,16 +236,21 @@ export async function loginTwoFactor(req, res) {
     message: 'Login session expired, please sign in again',
   })
 
-  const user = await User.findById(sub).select('+twoFactor.secret +twoFactor.lastUsedStep')
+  const user = await User.findById(sub).select('+twoFactor.secret +twoFactor.lastUsedStep +loginAttempts')
+  if (user) assertNotLocked(user)
   if (!user || user.deletedAt || user.status === USER_STATUS.REJECTED || user.accountStatus === ACCOUNT_STATUS.LOCKED) {
     throw new ApiError(401, 'Login session expired, please sign in again', undefined, 'LOGIN_EXPIRED')
   }
 
   const step = verifyTwoFactorCode(user.twoFactor.secret, code, user.twoFactor.lastUsedStep)
-  if (step === null) throw new ApiError(400, 'Incorrect code', { code: 'Incorrect code' }, 'CODE_INVALID')
+  if (step === null) {
+    await recordFailure(User, user._id)
+    throw new ApiError(400, 'Incorrect code', { code: 'Incorrect code' }, 'CODE_INVALID')
+  }
 
   user.twoFactor.lastUsedStep = step
   await user.save()
+  await clearFailures(User, user)
 
   startSession(res, user, { remember })
 }

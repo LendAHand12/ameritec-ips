@@ -10,17 +10,36 @@ export const IMAGE_MIME = {
   'image/webp': '.webp',
 }
 
-export const DOCUMENT_MIME = {
-  ...IMAGE_MIME,
-  'application/pdf': '.pdf',
-  'application/msword': '.doc',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
+// The first bytes of a real file of each type. multer only sees the Content-Type the client claims, so check the content too.
+const SIGNATURES = {
+  'image/jpeg': (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+  'image/png': (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+  'image/webp': (b) => b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP',
+  'application/pdf': (b) => b.toString('ascii', 0, 5) === '%PDF-',
+}
+
+/** After multer: rejects files whose content doesn't match their declared type (the errorHandler then deletes them). */
+async function verifySignatures(req, res, next) {
+  const files = [req.file, ...(Array.isArray(req.files) ? req.files : Object.values(req.files ?? {}).flat())].filter(Boolean)
+  for (const file of files) {
+    const handle = await fs.promises.open(file.path, 'r')
+    const head = Buffer.alloc(12)
+    try {
+      await handle.read(head, 0, 12, 0)
+    } finally {
+      await handle.close()
+    }
+    if (!SIGNATURES[file.mimetype]?.(head)) {
+      throw new ApiError(400, 'The file is not a valid image or PDF', { [file.fieldname]: 'The file content does not match its type' }, 'VALIDATION_ERROR')
+    }
+  }
+  next()
 }
 
 export function createUpload({ dir, maxSizeMB, allowedMime }) {
   fs.mkdirSync(dir, { recursive: true })
 
-  return multer({
+  const uploader = multer({
     storage: multer.diskStorage({
       destination: (req, file, cb) => cb(null, dir),
       // Extension comes from the validated mimetype, never from the client's filename
@@ -34,10 +53,14 @@ export function createUpload({ dir, maxSizeMB, allowedMime }) {
       cb(new ApiError(400, 'File type not allowed', { [file.fieldname]: `Allowed file types: ${allowed}` }))
     },
   })
-}
 
-/** Public files, served at /uploads */
-export const publicUpload = createUpload({ dir: env.upload.dir, maxSizeMB: env.upload.maxSizeMB, allowedMime: DOCUMENT_MIME })
+  // Same API as multer's single / array / fields, but each also checks the saved files' real type
+  return {
+    single: (name) => [uploader.single(name), verifySignatures],
+    array: (name, max) => [uploader.array(name, max), verifySignatures],
+    fields: (spec) => [uploader.fields(spec), verifySignatures],
+  }
+}
 
 /** Identity documents — private, never served statically */
 export const kycUpload = createUpload({ dir: env.kyc.dir, maxSizeMB: env.kyc.maxSizeMB, allowedMime: IMAGE_MIME })

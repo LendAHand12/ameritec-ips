@@ -49,6 +49,8 @@ const shareConfig = z.object({
 })
 
 export const updateSettingsSchema = z.object({
+  // Needed only when the receiving wallet address changes: a fresh code from the admin's authenticator app
+  twoFactorCode: z.string().trim().regex(/^d{6}$/, 'Enter the 6-digit code').optional(),
   shares: z.object({ A: shareConfig, B: shareConfig }),
   minPurchase: z.object({ first: minAmount, next: minAmount }),
   withdrawal: z.object({ mode: z.enum(['manual', 'auto']), minUsdt: minAmount }).optional(),

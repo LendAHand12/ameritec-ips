@@ -40,15 +40,15 @@ export async function resetPasswordWithCode(user, code, newPassword) {
   const invalid = () => new ApiError(400, 'Incorrect code', { code: 'Incorrect code' }, 'CODE_INVALID')
   if (!pr?.codeHash) throw invalid()
   if (pr.expiresAt < new Date()) throw new ApiError(400, 'Code has expired, please request a new one', { code: 'Code has expired' }, 'CODE_EXPIRED')
-  if (pr.attempts >= MAX_ATTEMPTS) {
+  // Count the attempt first, atomically: parallel guesses can't all slip under the limit
+  const claimed = await user.constructor.updateOne({ _id: user._id, 'passwordReset.attempts': { $lt: MAX_ATTEMPTS } }, { $inc: { 'passwordReset.attempts': 1 } })
+  if (!claimed.modifiedCount) {
     throw new ApiError(400, 'Too many incorrect attempts, please request a new code', { code: 'Too many attempts' }, 'CODE_LOCKED')
   }
 
   const expected = Buffer.from(pr.codeHash, 'hex')
   const actual = Buffer.from(hashCode(user._id, code), 'hex')
   if (!crypto.timingSafeEqual(expected, actual)) {
-    pr.attempts += 1
-    await user.save()
     throw invalid()
   }
 
