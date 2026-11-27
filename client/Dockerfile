@@ -74,7 +74,7 @@ RUN ./Configure --prefix=/usr/local --openssldir=/usr/local/ssl --libdir=lib sha
 FROM nginx:mainline-trixie@sha256:abe47724e466aeab9a345d8e46a221c2fa8953c7848bb4a3bd9976a7199f8cf2 AS proxy
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade \
-        libssl3t64=3.5.7-1~deb13u3 openssl=3.5.7-1~deb13u3 libpcre2-8-0=10.46-1~deb13u3 \
+        libssl3t64=3.5.9-1~deb13u1 openssl=3.5.9-1~deb13u1 libpcre2-8-0=10.46-1~deb13u3 apt=3.0.4 libapt-pkg7.0=3.0.4 zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 libzstd1=1.5.7+dfsg-1+deb13u1 \
     && apt-get purge -y --auto-remove nginx-module-acme nginx-module-geoip nginx-module-image-filter \
         nginx-module-njs nginx-module-xslt curl \
     && rm -rf /var/lib/apt/lists/*
