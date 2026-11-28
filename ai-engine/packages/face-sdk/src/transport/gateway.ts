@@ -1,5 +1,6 @@
 import {
-  CHALLENGE_TIMEOUT_MS, DEFAULT_CHALLENGE_LIFE_MS, MAX_RETRY_AFTER_MS, PRECHECK_MAX_CHARS,
+  CHALLENGE_TIMEOUT_MS, DEFAULT_CHALLENGE_LIFE_MS, MAX_LOCKOUT_RETRY_AFTER_MS, MAX_RETRY_AFTER_MS,
+  PRECHECK_MAX_CHARS,
 } from '../constants.ts';
 import { CHALLENGE_ACTIONS } from '../types.ts';
 import type {
@@ -106,7 +107,7 @@ async function request(
     }
     return {
       ok: true,
-      value: { status: res.status, requestId, retryAfterMs: retryAfter(res), body, bodyIsJson },
+      value: { status: res.status, requestId, retryAfterMs: retryAfter(res, body), body, bodyIsJson },
       requestId,
     };
   } catch (e) {
@@ -139,14 +140,15 @@ function headerId(res: { headers: Headers }): string | null {
   return v !== null && REQUEST_ID_RE.test(v) ? v : null;
 }
 
-function retryAfter(res: { headers: Headers }): number | null {
+function retryAfter(res: { headers: Headers }, body: unknown): number | null {
   const v = res.headers.get('Retry-After');
   if (v === null) return null;
   const text = v.trim();
   if (text === '') return null;
   const secs = Number(text);
   if (!Number.isFinite(secs) || secs < 0) return null;
-  return Math.min(Math.round(secs * 1000), MAX_RETRY_AFTER_MS);
+  const cap = errorCode(body) === 'TOO_MANY_ATTEMPTS' ? MAX_LOCKOUT_RETRY_AFTER_MS : MAX_RETRY_AFTER_MS;
+  return Math.min(Math.round(secs * 1000), cap);
 }
 
 export function record(v: unknown): Record<string, unknown> | null {

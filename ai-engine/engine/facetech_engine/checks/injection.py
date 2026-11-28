@@ -38,12 +38,25 @@ PROGRESSIVE_SOF = frozenset({0xC2, 0xC6, 0xCA, 0xCE})
 ALL_SOF = frozenset(range(0xC0, 0xD0)) - {DHT, 0xC8, 0xCC}
 STANDALONE = frozenset({0x01, *range(0xD0, 0xD8)})
 
+APP13 = 0xED
 ALLOWED_SEGMENTS = frozenset({DQT, DHT, DRI, *BASELINE_SOF})
+PHOTOSHOP = b"Photoshop 3.0\x00"
 ALLOWED_APP = {
     APP0: (b"JFIF\x00",),
     APP1: (b"Exif\x00",),
     APP2: (b"ICC_PROFILE\x00",),
+    APP13: (PHOTOSHOP,),
 }
+
+PHOTOSHOP_RESOURCES = {
+    0x03ED: "ResolutionInfo",
+    0x0404: "IPTC",
+    0x0425: "IPTCDigest",
+}
+IPTC_RESOURCE = 0x0404
+IPTC_DATASETS = {(1, 0), (1, 90), (2, 0)}
+MAX_PHOTOSHOP_RESOURCES = 32
+PHOTOSHOP_HEAD_BYTES = 160
 
 # TIFF/Exif tags a canvas encoder never writes and a camera, phone or editor does.
 EXIF_IDENTIFYING_TAGS = {
@@ -210,6 +223,66 @@ def exif_identifying_tags(payload: bytes) -> list[str]:
     return found
 
 
+def _iptc_datasets(data: bytes) -> list[tuple[int, int]]:
+    found, i = [], 0
+    while i < len(data):
+        if not any(data[i:]):
+            break
+        if data[i] != 0x1C or i + 5 > len(data):
+            raise JpegError("bad IPTC dataset")
+        record, dataset, size = data[i + 1], data[i + 2], struct.unpack(">H", data[i + 3 : i + 5])[0]
+        if size & 0x8000 or i + 5 + size > len(data):
+            raise JpegError("bad IPTC length")
+        found.append((record, dataset))
+        i += 5 + size
+    return found
+
+
+def photoshop_contents(payload: bytes) -> list[tuple[int, list[tuple[int, int]] | None]]:
+    data, i, found = payload[len(PHOTOSHOP) :], 0, []
+    while i < len(data):
+        if not any(data[i:]):
+            break
+        if len(found) >= MAX_PHOTOSHOP_RESOURCES or data[i : i + 4] != b"8BIM" or i + 7 > len(data):
+            raise JpegError("bad Photoshop resource")
+        resource = struct.unpack(">H", data[i + 4 : i + 6])[0]
+        name_len = data[i + 6]
+        i += 6 + name_len + 1 + ((name_len + 1) & 1)
+        if i + 4 > len(data):
+            raise JpegError("truncated Photoshop resource")
+        (size,) = struct.unpack(">I", data[i : i + 4])
+        i += 4
+        if i + size > len(data):
+            raise JpegError("truncated Photoshop resource")
+        block = data[i : i + size]
+        i += size + (size & 1)
+        found.append((resource, _iptc_datasets(block) if resource == IPTC_RESOURCE else None))
+    return found
+
+
+def photoshop_disallowed(payload: bytes) -> list[str]:
+    found = []
+    for resource, datasets in photoshop_contents(payload):
+        if resource not in PHOTOSHOP_RESOURCES:
+            found.append(f"8BIM:0x{resource:04X}")
+        elif datasets:
+            found.extend(f"IPTC:{r}:{d}" for r, d in datasets if (r, d) not in IPTC_DATASETS)
+    return found
+
+
+def photoshop_summary(payload: bytes) -> dict:
+    summary: dict = {"bytes": len(payload)}
+    try:
+        contents = photoshop_contents(payload)
+    except (JpegError, struct.error) as exc:
+        summary["unreadable"] = str(exc)
+        summary["head"] = payload[:PHOTOSHOP_HEAD_BYTES].hex()
+        return summary
+    summary["resources"] = [f"0x{r:04X}" for r, _ in contents]
+    summary["iptc"] = sorted({f"{r}:{d}" for _, ds in contents for r, d in ds or ()})
+    return summary
+
+
 def _segment_violations(parsed: dict) -> list[tuple[str, str]]:
     out = []
     marker = parsed["sof_marker"]
@@ -231,6 +304,13 @@ def _segment_violations(parsed: dict) -> list[tuple[str, str]]:
                     out.append(("exif", "unreadable"))
                 else:
                     out.extend(("exif", t) for t in tags)
+            elif marker == APP13:
+                try:
+                    extra = photoshop_disallowed(payload)
+                except (JpegError, struct.error):
+                    out.append(("segment", "APP13:unreadable"))
+                else:
+                    out.extend(("segment", f"APP13:{e}") for e in extra)
         elif marker not in ALLOWED_SEGMENTS:
             out.append(("segment", segment_name(marker, payload)))
     return out
@@ -280,6 +360,12 @@ def jpeg_structure(frames: list[dict], max_duplicate_frames: int) -> dict:
         ]
         # Logged only, since an encoder may optimise Huffman tables per image.
         detail["huffman_identical"] = len(set(dht)) == 1
+        app13 = next(
+            (pl for _, p in good for m, pl in p["segments"] if m == APP13 and pl.startswith(PHOTOSHOP)),
+            None,
+        )
+        if app13 is not None:
+            detail["photoshop"] = photoshop_summary(app13)
     first_copy: dict[bytes, int] = {}
     duplicates = []
     for i, frame in enumerate(frames):

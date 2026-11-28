@@ -137,7 +137,7 @@
 <button type="button" class="active" aria-label="Try turning left" aria-pressed="true">Try left</button>
 <button type="button" aria-label="Try turning right" aria-pressed="false">Try right</button>
 </div>
-<p id="visual-cue">One small turn. Clear guidance.</p>
+<p id="visual-cue">One turn. Clear guidance.</p>
 <small id="visual-note">Hold still, then turn the way the arrow shows.</small>
 </div>
 <button class="motion-toggle" id="motion" aria-label="Pause illustration" title="Pause illustration">
@@ -146,7 +146,7 @@
 <div class="stage-oval" aria-hidden="true"><svg class="stage-ring" viewBox="0 0 300 400"><path class="ring-track" pathLength="12" stroke-dasharray=".82 .18" d="M150 2A148 198 0 1 1 149.9 2"/><path class="ring-fill" id="stage-ring" pathLength="12" stroke-dasharray="0 12" d="M150 2A148 198 0 1 1 149.9 2"/></svg></div>
 <i class="stage-bar" aria-hidden="true"></i>
 <svg class="stage-arrow" id="stage-arrow" viewBox="0 0 48 48" aria-hidden="true" hidden><path d="M30 10 16 24l14 14"/></svg>
-<div class="turn-meter" id="turn-meter" aria-hidden="true" hidden><i></i></div>
+<div class="turn-track" id="turn-track" aria-hidden="true" hidden><span class="track-zone"></span><span class="track-over"></span><b class="track-head"></b></div>
 <button class="stage-x" id="stop" type="button" aria-label="Stop face check"></button>
 <p class="stage-cue" id="stage-cue" tabindex="-1"></p>
 <div class="stage-actions" id="stage-actions"></div>
@@ -182,7 +182,7 @@
 </button>
 </div>
 <h3>Face template</h3>
-<p>When you agree, a numerical representation of your face is saved, encrypted, against your own account and used only to compare with your later face checks. It is not a photo and cannot be viewed as one. We keep it for 30 days, then ask you to scan again.</p>
+<p>When you agree, a numerical representation of your face is saved, encrypted, against your own account and used only to compare with your later face checks. It is not a photo and cannot be viewed as one. We keep it for 90 days after your last face check, then ask you to scan again.</p>
 <h3>Camera images</h3>
 <p>Images from your camera are sent once, over a secure connection, to make the decision. This page does not ask to keep a recording, so none is stored.</p>
 <h3>Your choices</h3>
@@ -196,12 +196,12 @@
 <button class="close" data-close aria-label="Close instructions">
 </button>
 </div>
-<p>Allow camera access when you are ready. Then one small turn:</p>
+<p>Allow camera access when you are ready. Then one turn:</p>
 <!-- main.js fills this from cues.js DEMO_STEPS. -->
 <ol id="help-steps">
 <li>Frame your face in the oval.</li>
 <li>Hold still (about 3 seconds).</li>
-<li>Turn slowly the way the arrow shows: left or right, chosen each time.</li>
+<li>Gently turn the way the arrow shows and stop in the green: left or right, chosen each time.</li>
 <li>Hold until the tick.</li>
 <li>Relax while we check.</li>
 </ol>

@@ -12,11 +12,14 @@ import {
 import { initial, step } from './flow.js';
 import { createFraming, framingStep, precheckReading } from './framing.js';
 import { createPreparation, holdSampleOf, sampleOf, yawOf } from './framing.js';
-import { createTurnMeter, holdMoved, turnReading, turnStep } from './framing.js';
+import { holdSpread, HOLD_SPREAD_MAX, hopelessTurn, turnReading } from './framing.js';
+import {
+  createCaptureWatch, createPace, paceStep, watchCaptureStart, watchingStill, watchInstruction, watchMove, watchTick,
+} from './framing.js';
 import { createGlowView, glowNoteSeen, rememberGlowNote } from './glow.js';
 import { createHeadGuide } from './head-guide.js';
 import { decide } from './outcome.js';
-import { icon, render, renderMotion } from './view.js';
+import { icon, render, renderMotion, renderTrackHead } from './view.js';
 
 // Version of the agreement text on this page. If the server expects another one it refuses
 // the grant (CONSENT_VERSION_REQUIRED) rather than record the wrong text.
@@ -50,6 +53,9 @@ let account = null;
 let session = null;
 let scanOp = null, scanSent = false;
 const preparation = createPreparation();
+let watch = createCaptureWatch(preparation);
+let pace = createPace(), paceTimer = 0, moveAt = 0;
+let audio = null;
 let watchingSettle = false, retryPreparation = false, settleWatch = 0, cameraOpenSeq = 0;
 let restarts = 0, restartLog = [], restartShownAt = -Infinity;
 function restartPreparation(why = 'guide') {
@@ -58,6 +64,7 @@ function restartPreparation(why = 'guide') {
   retryPreparation = true;
   restarts++;
   restartLog.push(why);
+  debug?.note('restart ' + why);
   session?.cancel('preparation-moved');
 }
 // During capture the face guide keeps feeding faceProbe, the stillness watch before the turn,
@@ -65,7 +72,109 @@ function restartPreparation(why = 'guide') {
 const watchingCapture = () => state.view === 'capture' && !state.guideOff;
 // Single-turn meter (framing.js turnStep), created on the SDK's instruction. It only advises.
 let meter = null;
+// After RESTART_CAP restarts in a row the page pauses. Nothing reached the engine, so say why to
+// the server log (/auth/page-log). Best effort: a failure here changes nothing on screen.
+function reportPause() {
+  try {
+    const spread = meter ? holdSpread(meter.settle, meter.settleAt) : null;
+    const body = {
+      mode: state.mode, restarts, reasons: restartLog.slice(-12), spread: Number.isFinite(spread) ? spread : null,
+      stray: preparation.stray() ?? null, guideOff: state.guideOff === true,
+    };
+    fetch('/auth/page-log', {
+      method: 'POST', credentials: 'same-origin', cache: 'no-store', keepalive: true,
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }).catch(() => {});
+  } catch { /* logging only */ }
+}
 function stopSettleWatch() { watchingSettle = false; clearInterval(settleWatch); settleWatch = 0; }
+function stopPace() { clearInterval(paceTimer); paceTimer = 0; }
+function restartTurn() {
+  if (state.view !== 'capture' || scanSent) return;
+  retryPreparation = true;
+  restarts++;
+  restartLog.push('hopeless');
+  debug?.note('restart hopeless');
+  session?.cancel('turn-too-small');
+}
+function openAudio() {
+  try {
+    audio ??= new (window.AudioContext || window.webkitAudioContext)();
+    audio.resume?.()?.catch?.(() => {});
+  } catch {
+    audio = null;
+  }
+}
+function arrowCue() {
+  try {
+    if (audio) {
+      const osc = audio.createOscillator(), gain = audio.createGain(), t = audio.currentTime;
+      osc.frequency.value = 880;
+      gain.gain.setValueAtTime(0.08, t);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
+      osc.connect(gain).connect(audio.destination);
+      osc.start(t);
+      osc.stop(t + 0.16);
+    }
+  } catch { /* no sound */ }
+  try { navigator.vibrate?.(80); } catch { /* no vibration */ }
+}
+function startPace() {
+  stopPace();
+  pace = createPace();
+  moveAt = performance.now();
+  const tickPace = () => {
+    if (state.view !== 'capture' || state.phase !== 'move') return stopPace();
+    const now = performance.now();
+    const fresh = !state.guideOff && now - lastGuideTick <= PROBE_FRESH_MS;
+    const r = paceStep(pace, now - moveAt, fresh ? meter?.delta ?? null : null, now);
+    dispatch({ type: 'PACE', count: r.count, faster: r.faster, done: r.done });
+  };
+  tickPace();
+  paceTimer = setInterval(tickPace, 100);
+}
+
+// ?debug=1 shows the page's own face guide numbers on screen, for checking a device. "Copy
+// trace" copies the last DEBUG_KEEP_MS of them as JSON. Nothing from the server, no picture, no account.
+const DEBUG_KEEP_MS = 15000;
+const debug = new URLSearchParams(location.search).get('debug') === '1' ? createDebugPanel() : null;
+function createDebugPanel() {
+  const box = Object.assign(document.createElement('div'), { className: 'debug-panel' });
+  const out = document.createElement('pre');
+  const copy = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Copy trace' });
+  box.append(out, copy);
+  document.body.append(box);
+  const rows = [];
+  let last = null, size = null;
+  const r3 = (v) => (Number.isFinite(v) ? Math.round(v * 1000) / 1000 : null);
+  const keep = (row) => { rows.push(row); while (row.t - rows[0].t > DEBUG_KEEP_MS) rows.shift(); };
+  copy.addEventListener('click', () => {
+    const trace = JSON.stringify({ size, cores: navigator.hardwareConcurrency ?? null, touch: matchMedia('(pointer: coarse)').matches, rows });
+    navigator.clipboard.writeText(trace).then(() => { copy.textContent = `Copied ${rows.length} rows`; }, () => {
+      const area = Object.assign(document.createElement('textarea'), { value: trace, readOnly: true });
+      box.append(area);
+      area.select();
+    });
+  });
+  return {
+    note(what) { keep({ t: Math.round(performance.now()), note: what }); },
+    tick(g, dets, frame, now) {
+      size = `${frame.videoW}x${frame.videoH} in ${Math.round(frame.viewW)}x${Math.round(frame.viewH)}`;
+      const row = {
+        t: Math.round(now), gap: last === null ? null : Math.round(now - last), view: state.view, cue: g.cue,
+        h: r3(g.face?.h), cx: r3(g.face?.cx), cy: r3(g.face?.cy), yaw: r3(yawOf(dets, frame)), eyaw: r3(turnReading(g, dets, frame).yaw),
+        stray: watchingSettle ? preparation.stray() : null, spread: meter ? r3(holdSpread(meter.settle, meter.settleAt)) : null,
+      };
+      last = now;
+      keep(row);
+      out.textContent = [
+        `video ${size}`, `${row.view}  cue ${row.cue}  gap ${row.gap} ms`, `h ${row.h}  cx ${row.cx}  cy ${row.cy}`,
+        `yaw ${row.yaw}  engine yaw ${row.eyaw}`, `stray ${row.stray}  spread ${row.spread} / ${HOLD_SPREAD_MAX}`,
+        `restarts ${restarts}  ${restartLog.join(',')}`,
+      ].join('\n');
+    },
+  };
+}
 
 // Warns that the sign-in is about to end. It is re-armed whenever the page learns a new expiry,
 // and flow.js won't let it replace a final result. expires_at is on the server's clock, and
@@ -154,10 +263,11 @@ function paint(before) {
 const ariaDisabled = (el) => el.getAttribute('aria-disabled') === 'true';
 const unlessDisabled = (fn) => (e) => { if (!ariaDisabled(e.currentTarget)) fn(); };
 const BUTTONS = [
-  ['primary', () => dispatch({ type: 'PRIMARY' })], ['register', () => dispatch({ type: 'REGISTER' })],
+  ['primary', () => { if (state.view === 'ready') openAudio(); dispatch({ type: 'PRIMARY' }); }], ['register', () => dispatch({ type: 'REGISTER' })],
   ['demo', () => dispatch({ type: 'DEMO' })], ['skip', () => dispatch({ type: 'SKIP' })],
   ['cancel-camera', () => dispatch({ type: 'STOP' })], ['privacy', () => $('privacy-dialog').showModal()],
   ['new-check', () => dispatch({ type: 'NEW_CHECK' })], ['result-signout', () => leave($('result-signout'))],
+  ['recheck', () => dispatch({ type: 'RECHECK' })],
 ].map(([id, fn]) => [id, unlessDisabled(fn)]);
 
 // Demo clock. Each step shows for its DEMO_STEPS ms, then DEMO_STEP advances flow.js, whose
@@ -177,7 +287,14 @@ function playDemo() {
 const effects = {
   async load() {
     clearExpiry(); // "Try again" reruns load(), so don't stack a second timer
-    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) return dispatch({ type: 'UNSUPPORTED' });
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      const me = await readSession().catch(() => null);
+      if (me?.state === 'signed-in') {
+        account = { subjectId: me.subjectId, csrf: me.csrf, email: me.email };
+        $('signout').hidden = false;
+      }
+      return dispatch({ type: 'UNSUPPORTED', signedIn: me?.state === 'signed-in' });
+    }
     try {
       const me = await readSession();
       if (me.state === 'signed-out') return dispatch({ type: 'SIGNED_OUT', registration: true });
@@ -189,13 +306,13 @@ const effects = {
         account = { subjectId, csrf, email };
         $('signout').hidden = false;
         showIdentity(email, false);
-        return dispatch({ type: 'NO_FACE', admin: face.admin === true });
+        return dispatch({ type: 'NO_FACE' });
       }
       if (face.state !== 'ready') return dispatch({ type: 'LOAD_FAILED' });
       account = { subjectId, csrf, email };
       $('signout').hidden = false; // so a shared phone can be handed over from here too
       showIdentity(email, me.facePassed);
-      dispatch({ type: 'LOADED', mode: face.mode, replace: face.replace, renewal: face.renewal });
+      dispatch({ type: 'LOADED', mode: face.mode, replace: face.replace, renewal: face.renewal, verifyOnly: me.verifyOnly === true });
       // Warn 30 s before the gateway's expiry, before the person starts a capture. flow.js
       // ignores the warning during capture and processing, and a later 401 still shows 'expired'.
       armExpiry(me.expiresAt, me.skewMs);
@@ -244,19 +361,15 @@ const effects = {
           clearTimeout(guideTimer);
           const now = performance.now();
           lastGuideTick = now;
+          debug?.tick(g, dets, frame, now);
           if (state.view === 'capture') {
             // TURN_SAMPLE only changes state when the advice line or the meter's quarter
             // changes, so most frames don't re-render.
-            if (watchingSettle) {
-              preparation.tick(holdSampleOf(g, dets, frame), now);
-              const why = preparation.disturbed(now);
-              if (why) restartPreparation(why);
-            }
-            if (meter && state.challenge) {
-              const moving = state.phase === 'move';
-              const r = turnStep(meter, turnReading(g, dets, frame), moving ? 'move' : 'hold', now);
-              if (!moving && holdMoved(meter)) restartPreparation('stillness');
-              if (moving) dispatch({ type: 'TURN_SAMPLE', zone: r.zone, fill: r.fill });
+            const r = watchTick(watch, holdSampleOf(g, dets, frame), turnReading(g, dets, frame), now);
+            if (r.restart && watchingSettle) restartPreparation(r.restart);
+            if (r.turn && state.challenge) {
+              dispatch({ type: 'TURN_SAMPLE', zone: r.turn.zone, fill: r.turn.fill });
+              renderTrackHead(meter?.delta ?? null);
             }
             return;
           }
@@ -266,6 +379,7 @@ const effects = {
           lastPrecheck = precheckReading(g, extra, framing);
           dispatch({ type: 'GUIDE', line: state.preparing && line === 'good' ? 'hold' : line });
           if (state.preparing && ready && !document.hidden && now - restartShownAt >= RESTART_NOTICE_MS) {
+            debug?.note('prepared');
             dispatch({ type: 'PREPARED' });
           }
         },
@@ -286,15 +400,10 @@ const effects = {
     const op = state.mode;
     retryPreparation = false;
     meter = null;
-    watchingSettle = !state.guideOff; // without the guide, the server's settle window still applies
-    if (watchingSettle) {
-      preparation.begin(performance.now());
-      detector?.start();
-      settleWatch = setInterval(() => {
-        const why = watchingSettle && preparation.disturbed(performance.now());
-        if (why) restartPreparation(why);
-      }, 100);
-    }
+    stopPace();
+    watch = createCaptureWatch(preparation);
+    watchingSettle = false;
+    if (!state.guideOff) detector?.start();
     session?.dispose();
     scanOp = op;
     scanSent = false;
@@ -328,17 +437,34 @@ const effects = {
           // and uses the sentence cues below.
           const pose = poseOfAction(e.instruction?.action);
           if (pose) {
-            meter = createTurnMeter({ sign: TURN_SIGN[pose], target: e.instruction.target });
+            watchInstruction(watch, TURN_SIGN[pose]);
+            meter = watch.meter;
             dispatch({ type: 'SDK_INSTRUCTION', pose, settleMs: e.instruction.settleMs, target: e.instruction.target });
             if (state.view === 'capture') glow.show(e.instruction.glow);
           }
         } else if (e.type === 'capture-start') {
           glow.start(e.frame0Ts);
+          debug?.note('capture-start');
+          if (!state.guideOff && !watch.moving && !state.lenient) {
+            watchCaptureStart(watch, performance.now());
+            watchingSettle = true;
+            settleWatch = setInterval(() => {
+              const why = watchingSettle && watchingStill(watch) && preparation.disturbed(performance.now());
+              if (why) restartPreparation(why);
+            }, 100);
+          }
           if (state.getReady) dispatch({ type: 'GET_READY', show: false });
         } else if (e.type === 'phase') {
-          if (e.phase === 'landing') glow.stop(); // last frame is in
-          if (e.phase === 'move' && state.challenge) stopSettleWatch(); // movement is expected from here
+          if (e.phase === 'landing') {
+            glow.stop(); // last frame is in
+            stopPace();
+            const fresh = performance.now() - lastGuideTick <= PROBE_FRESH_MS;
+            if (state.challenge && fresh && !state.lenient && hopelessTurn(meter, { guideOff: state.guideOff })) restartTurn();
+          }
+          if (e.phase === 'move' && state.challenge) { watchMove(watch); stopSettleWatch(); debug?.note('arrow'); } // movement is expected from here
+          const turnStarts = e.phase === 'move' && state.challenge && state.phase !== 'move';
           dispatch({ type: 'SDK_PHASE', phase: e.phase });
+          if (turnStarts && state.phase === 'move') { arrowCue(); startPace(); }
         } else if (e.type === 'action') {
           const pose = poseOf(e);
           if (pose === 'left' || pose === 'right') stopSettleWatch(); // the guide stays on for faceProbe
@@ -346,7 +472,7 @@ const effects = {
         } else if (e.type === 'frame') {
           dispatch({ type: 'SDK_FRAME', index: e.index, total: e.total });
         }
-        else if (e.type === 'uploading') { scanSent = true; dispatch({ type: 'SDK_UPLOADING' }); }
+        else if (e.type === 'uploading') { scanSent = true; debug?.note('sent'); dispatch({ type: 'SDK_UPLOADING' }); }
         else if (e.type === 'camera' && e.state === 'stopped') dispatch({ type: 'CAMERA_STOPPED' });
       },
     });
@@ -357,13 +483,16 @@ const effects = {
       result = { ok: false, code: 'BAD_RESPONSE', sent: scanSent, reply: null };
     }
     stopSettleWatch();
+    stopPace();
     if (retryPreparation && !result.sent && !document.hidden && result.code === 'CANCELLED' && camera.live) {
       try {
         await camera.reattach(); // restore playback before showing and rearming the preview
         if (retryPreparation && !document.hidden && camera.live && state.view === 'capture') {
           retryPreparation = false;
           restartShownAt = performance.now();
-          return dispatch({ type: 'PREPARATION_RETRY', reason: restartLog.at(-1) });
+          dispatch({ type: 'PREPARATION_RETRY', reason: restartLog.at(-1) });
+          if (state.paused) reportPause();
+          return;
         }
       } catch {
         result = { ok: false, code: 'CAMERA_UNAVAILABLE' };
@@ -375,7 +504,7 @@ const effects = {
     if (result.sent && state.outcome !== 'success') refreshExpiry(); // the scan counted as activity
   },
 
-  cancelScan() { retryPreparation = false; stopSettleWatch(); session?.cancel('user-stop'); },
+  cancelScan() { retryPreparation = false; stopSettleWatch(); stopPace(); session?.cancel('user-stop'); },
 
   async recheck() {
     // Same bytes and Idempotency-Key, so the server returns its saved decision (or
@@ -476,7 +605,7 @@ window.addEventListener('pageshow', (e) => {
 });
 // Leaving the page: release everything. A scan already sent finishes on the server by itself.
 window.addEventListener('pagehide', () => {
-  retryPreparation = false; stopSettleWatch(); stopGuide(); stopDemo(); glow.stop(); clearExpiry();
+  retryPreparation = false; stopSettleWatch(); stopPace(); stopGuide(); stopDemo(); glow.stop(); clearExpiry();
   if (state.view === 'capture') session?.cancel('pagehide');
   if (state.view !== 'processing') session?.dispose();
   camera.stop();

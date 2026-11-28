@@ -12,6 +12,8 @@ export const HEAD_SEQUENCE_CAPTURE_MS = 1400;
 export const SINGLE_TURN_SETTLE_MS_MIN = 3000;
 export const SINGLE_TURN_SETTLE_MS_MAX = 3900;
 export const SINGLE_TURN_HOLD_FRAMES = 2;
+export const SINGLE_TURN_ADVISED_TURN = 1.0;
+export const SINGLE_TURN_TOO_FAR = 1.5;
 
 // The gateway draws the real HEAD_SEQUENCE params (facetech_auth/operations.py
 // head_sequence_parameters). These only fill in a param it left out.
@@ -20,7 +22,7 @@ export const HEAD_SEQUENCE_FALLBACK = { settle_ms: 3200, switch_ms: 9000, first_
 // HEAD_SEQUENCE action sentences. Pages should read the event's `cue` rather than match the English.
 export const CUE_FORWARD = 'Face forward. Hold still.';
 export const cueTurn = (direction: 'LEFT' | 'RIGHT'): string =>
-  `Slowly turn your head a little to your ${direction}, then hold. Keep both eyes visible and the phone still.`;
+  `Turn your head to your ${direction.toLowerCase()}. Then hold.`;
 
 export const LONG_EDGE = 480;
 
@@ -58,3 +60,4 @@ export const CAMERA_READY_MS = 3000;
 export const CAMERA_READY_POLL_MS = 50;
 
 export const MAX_RETRY_AFTER_MS = 60_000;
+export const MAX_LOCKOUT_RETRY_AFTER_MS = 900_000;

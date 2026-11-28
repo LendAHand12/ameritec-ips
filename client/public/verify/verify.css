@@ -124,17 +124,19 @@ button[aria-busy="true"]{opacity:.7;cursor:progress}
 .stage-arrow{position:absolute;top:var(--oval-y);left:max(8px,calc(50% - var(--oval-h)*3/8 - 60px));width:52px;height:52px;margin-top:-26px;fill:none;stroke:#9ed0a6;stroke-width:5;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 6px #000c);animation:nudge .9s ease-in-out infinite alternate}
 .stage-arrow.right{left:auto;right:max(8px,calc(50% - var(--oval-h)*3/8 - 60px));transform:scaleX(-1);animation-name:nudge-r}
 @keyframes nudge{to{translate:-6px 0}}@keyframes nudge-r{to{translate:6px 0}}
-.turn-meter{position:absolute;top:calc(var(--oval-y) + var(--oval-h)/2 + 8px);left:50%;width:160px;height:6px;margin-left:-80px;border-radius:3px;overflow:hidden;background:#ededed40}
-.turn-meter i{position:relative;display:block;height:100%;width:6%;border-radius:3px;background:#ededed;transition:width .2s}
-.turn-meter[data-fill="1"] i{width:25%}.turn-meter[data-fill="2"] i{width:50%}.turn-meter[data-fill="3"] i{width:75%}
-.turn-meter[data-zone=hold] i{width:100%;background:#9ed0a659}
-.turn-meter[data-zone=hold] i:after{content:"";position:absolute;inset:0 auto 0 0;width:0;border-radius:3px;background:#9ed0a6;animation:stage-fill var(--hold-ms,1.4s) linear forwards}
-.turn-meter[data-zone=held] i{width:100%;background:#9ed0a6}
-.turn-meter[data-zone=far] i{width:100%;background:#e07070}
-.turn-meter[data-zone=wrong] i{width:12%;background:#e07070}
-.turn-meter[data-zone=lost] i,.turn-meter[data-zone=one] i{width:0}
-.stage-ui.glow .turn-meter{background:#16161633}.stage-ui.glow .turn-meter i{background:#161616}
-@media(prefers-reduced-motion:reduce){.stage-ring{display:none!important}.turn-meter[data-zone=hold] i{background:#9ed0a6}}
+.turn-track{position:absolute;top:calc(var(--oval-y) + var(--oval-h)/2 + 12px);left:50%;width:200px;height:8px;margin-left:-100px;border-radius:4px;background:#ededed40}
+.turn-track.left{transform:scaleX(-1)}
+.turn-track .track-zone{position:absolute;top:0;bottom:0;left:var(--zone-from);width:calc(var(--zone-to) - var(--zone-from));background:#9ed0a680}
+.turn-track .track-zone::after{content:"HOLD HERE";position:absolute;top:calc(100% + 17px);left:50%;transform:translateX(-50%);white-space:nowrap;font-size:11px;font-weight:700;letter-spacing:.6px;color:#8ff0a8;text-shadow:0 1px 4px #000c}
+.turn-track.left .track-zone::after{transform:translateX(-50%) scaleX(-1)}
+.turn-track .track-over{position:absolute;top:0;bottom:0;left:var(--zone-to);right:0;border-radius:0 4px 4px 0;background:#e8a85080}
+.turn-track .track-head{position:absolute;top:-12px;left:calc(var(--head,0) * 100%);width:6px;height:32px;margin-left:-3px;border-radius:3px;background:#fff;box-shadow:0 0 0 2px #161616,0 1px 6px #000c;transition:left .1s linear}
+.turn-track[data-zone=hold] .track-head,.turn-track[data-zone=held] .track-head{background:#9ed0a6}
+.turn-track[data-zone=far] .track-head{background:#e8a850}
+.turn-track[data-zone=wrong] .track-head{background:#e07070}
+.turn-track[data-zone=lost] .track-head,.turn-track[data-zone=one] .track-head{display:none}
+.stage-ui.glow .turn-track{background:#16161633}.stage-ui.glow .turn-track .track-zone::after{color:#0b5c26;text-shadow:none}
+@media(prefers-reduced-motion:reduce){.stage-ring{display:none!important}.turn-track .track-head{transition:none}}
 /* Demo steps, with the one the head is playing marked. */
 .demo-steps{margin:0 0 18px;padding-left:22px;font-size:14px;line-height:1.5;color:var(--muted)}
 .demo-steps li{padding:2px 0}
@@ -313,5 +315,10 @@ body[data-view=demo] .main{max-width:880px}
 body[data-view=loading] .steps{opacity:0;visibility:hidden}
 body[data-view=loading] .copy{min-height:440px}
 @media(max-width:680px){body[data-view=loading] .mobile-account:empty{display:block;min-height:1.5em}}
+/* ?debug=1 readout (main.js). Above the full-screen camera; only its button and text box take taps. */
+.debug-panel{position:fixed;z-index:2147483647;top:8px;left:8px;max-width:min(92vw,420px);padding:8px;border-radius:8px;background:#000c;color:#b8f5b0;font:11px/1.4 ui-monospace,monospace;pointer-events:none}
+.debug-panel pre{margin:0 0 6px;white-space:pre-wrap}
+.debug-panel button,.debug-panel textarea{pointer-events:auto}
+.debug-panel textarea{display:block;width:100%;height:120px;margin-top:6px;font:inherit}
 /* Turning the wrong way (view.js): the line turns red so it can't be missed. */
 .stage-ui.wrongway #stage-cue{color:#ff6b5e}

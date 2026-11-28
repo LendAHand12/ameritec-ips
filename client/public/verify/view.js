@@ -1,6 +1,7 @@
 // Draws the page from flow state. All strings below are static. Nothing from the network goes
 // into innerHTML except the server's Retry-After, and only as a number.
-import { DEMO_STEPS, PRACTICE_SIDES, TURN_HOLD_MS } from './cues.js';
+import { DEMO_STEPS, PRACTICE_SIDES, SETTLE_MS_MAX, TURN_HOLD_MS } from './cues.js';
+import { GREEN_FROM, GREEN_TO, trackAt } from './framing.js';
 import { GLOW_NOTE } from './glow.js';
 import { LOCKED_COPY } from './outcome.js';
 
@@ -25,8 +26,8 @@ const primary = (label, busy, waiting = false) => `<button class="primary" id="p
 // DEMO_STEPS and STAGE_CUE instead.
 const CUE_SAY = {
   forward: 'Checking has started. Hold still and look straight.',
-  left: 'Slowly turn a little to your left. Then hold.',
-  right: 'Slowly turn a little to your right. Then hold.',
+  left: 'Turn your head to your left. Then hold.',
+  right: 'Turn your head to your right. Then hold.',
 };
 
 // The full-screen camera shows the face and a single bold line, so these stay short.
@@ -49,31 +50,35 @@ const STAGE_CUE = {
   moved: 'Stay in the oval,<br> then wait for the arrow.',
   unsteady: 'Keep your head still<br> until the arrow.',
   away: 'Keep your face<br> in view.',
+  further: 'Turn further next time,<br> into the green.',
   // Single turn, before recording starts (flow.js getReady): the side, and not to turn yet.
   readyleft: 'Get ready to turn<br> left.',
   readyright: 'Get ready to turn<br> right.',
   // Several restarts in a row (flow.js RESTART_CAP). Nothing was sent.
-  paused: 'Take a breath,<br> then tap Try again.',
+  paused: 'Camera at eye level.<br> Then tap Try again.',
   starting: 'Hold still.',
   tap: 'Tap Start<br> when you are ready.', // fallback without the face guide
   forward: 'Hold still.',
-  left: 'Turn slightly left.',
-  right: 'Turn slightly right.',
+  left: 'Turn left.',
+  right: 'Turn right.',
   // After sending, the picture is hidden and nothing more is asked of the person.
   checking: 'Done — you can relax,<br> we’re checking.',
   // LOOK_LEFT and LOOK_RIGHT. The direction is always spelled out.
   still: 'Look straight<br> and hold still.',
-  turnleft: 'Slowly turn your head left<br> and hold.',
-  turnright: 'Slowly turn your head right<br> and hold.',
+  turnleft: 'Gently turn left.<br> Stop in the green.',
+  turnright: 'Gently turn right.<br> Stop in the green.',
+  // Without the face guide there is no marker, so the green box isn't mentioned.
+  plainleft: 'Gently turn<br> your head left.',
+  plainright: 'Gently turn<br> your head right.',
 };
 
 // A line per turn meter zone (framing.js turnStep), split by side where the line names it.
 // This is advice. The engine judges the turn from its own landmarks.
 const TURN_LINE = {
   more: { left: 'Keep turning<br> left.', right: 'Keep turning<br> right.' },
-  hold: 'Hold…',
+  hold: 'Hold there.',
   held: '✓ Got it.<br> Stay there a moment.',
-  far: 'Not so far —<br> ease back a little.',
+  far: 'Not so far —<br> ease back.',
   wrong: { left: 'Other way —<br> turn left.', right: 'Other way —<br> turn right.' },
   lost: 'Bring your face<br> back into view.',
   one: 'Only one face<br> in view.',
@@ -93,17 +98,18 @@ const CAMERA_NOTICE = {
 const OUTCOMES = {
   quality: ['We need a clearer view.', 'Face the light, keep both eyes visible and stay in the frame. Nothing was saved from this attempt.', 'Try again'],
   // Kept generic because a verify no-match also arrives as LIVENESS_FAIL.
-  liveness: ['We couldn’t verify you.', 'Please try again. Hold still at the start, then follow the small head turn.', 'Try again'],
+  liveness: ['We couldn’t verify you.', 'Please try again. Hold still at the start, then gently turn your head into the green.', 'Try again'],
   nomatch: ['No match this time.', 'This didn’t match the face saved to your account. Try again, or sign out if this isn’t your account.', 'Try again'],
   locked: LOCKED_COPY,
   busy: ['A short pause.<br><em>We’re busy.</em>', 'The service is busy right now. Please wait a moment before trying again.', 'Try again'],
   slow: ['That took<br><em>too long.</em>', 'The check did not finish in time, so this attempt does not count. Please try again.', 'Try again'],
   retry: ['That took<br><em>a little too long.</em>', 'The check timed out before it could be decided. Nothing was saved. Start a fresh one when you are ready.', 'Try again'],
+  unusable: ['Let’s start<br><em>a new check.</em>', 'That check could not be used. Start a new one.', 'Start a new check'],
   server: ['Something went wrong<br><em>on our side.</em>', 'We could not get a clear answer from the service, so this attempt does not count. Please try again.', 'Try again'],
   offline: ['We couldn’t<br><em>reach the service.</em>', 'Check your connection. Nothing was sent, so nothing was saved.', 'Try again'],
   expired: ['Let’s get you<br><em>signed in again.</em>', 'Your sign-in timed out. Sign in again with your email to continue.', 'Sign in again'],
-  expiring: ['Let’s get you<br><em>signed in again.</em>', 'Your sign-in is about to time out. Please sign in again before starting a check. Nothing is lost.', 'Sign in again'],
-  reauth: ['One more<br><em>sign-in, please.</em>', 'For your security, saving a face needs a sign-in from the last few minutes. Sign in again and you can continue straight away.', 'Sign in again'],
+  expiring: ['Let’s get you<br><em>signed in again.</em>', 'Your sign-in is about to time out. Please sign in again before starting a check.', 'Sign in again'],
+  reauth: ['One more<br><em>sign-in, please.</em>', 'For your security, saving a face needs a sign-in from the last few minutes. Sign in again, then start the face check again.', 'Sign in again'],
   changed: ['Let’s get you<br><em>signed in again.</em>', 'Your sign-in changed while this page was open, perhaps in another tab. Sign in again to continue. Nothing was saved.', 'Sign in again'],
   uncertain: ['Let’s check<br><em>where we left off.</em>', 'We haven’t received a confirmed result for your submitted check. It may have finished. Check it before starting a new one.', 'Check existing result'],
   // The server answered and did not confirm the check. Asking again would return the same answer.
@@ -117,9 +123,13 @@ const OUTCOMES = {
 };
 
 // 'uncertain' again after a recheck, so a new check is offered too.
-const RECHECKED = { lead: 'We still couldn’t get a confirmed result for your submitted check. Check again, or start a new check.', button: 'Start a new check' };
+const RECHECKED = { lead: 'We still couldn’t get a confirmed result for your submitted check. Start a new check, or check again.', button: 'Start a new check', again: 'Check again' };
 
 const PENDING_NEW = 'Start over';
+
+const EYE_LEVEL = 'Keep the camera at eye level.';
+
+const UNSUPPORTED_APP = 'Opened this link inside another app, such as Instagram, Facebook or WhatsApp? Open this page in Safari or Chrome.';
 
 const SUCCESS = {
   enroll: ['You’re all set.', 'Your face is saved to your account.', 'Go to your account'],
@@ -137,8 +147,8 @@ const INTRO = {
 
 // The demo's title and lead. Its steps are cues.js DEMO_STEPS.
 const DEMO = {
-  title: 'One small turn.',
-  lead: 'Hold still, then turn slowly the way the arrow shows and hold until the tick. Keep both eyes visible.',
+  title: 'One turn.',
+  lead: 'Hold still, then gently turn the way the arrow shows, stop in the green and hold until the tick. Keep both eyes visible.',
 };
 
 // The server's capture hint (outcome.js reason) for a liveness or quality refusal, phrased as
@@ -146,9 +156,9 @@ const DEMO = {
 // refused, so the page doesn't either.
 const REASON_LINE = {
   // turn_further: no still hold followed by a large enough, held turn.
-  turn: 'We didn’t see a clear, held turn. Hold still until the arrow shows, then turn slowly until the screen says Hold, and keep still until the tick.',
+  turn: 'We didn’t see a clear, held turn. Hold still until the arrow shows, then gently turn into the green and keep still until the tick.',
   // turn_smaller: the face could not be followed through the turn.
-  tracking: 'That turn was too far — a small turn is enough. Keep both eyes on the screen.',
+  tracking: 'That turn went too far. Stop in the green, and keep both eyes on the screen.',
   steady: 'The picture wasn’t steady enough. Rest your device, keep still, then try again.',
   light: 'We couldn’t see your face clearly. Find even light in front of you and face the camera directly.',
   frame: 'We lost your face. Keep your whole face inside the oval the whole time.',
@@ -157,7 +167,7 @@ const REASON_LINE = {
 };
 
 // Pinned by tests/apps/copy.test.mjs so the participant wording only changes on purpose.
-export const COPY = Object.freeze({ OUTCOMES, CAMERA_NOTICE, STAGE_CUE, TURN_LINE, SUCCESS, DEMO, REASON_LINE, RECHECKED, INTRO, PENDING_NEW });
+export const COPY = Object.freeze({ OUTCOMES, CAMERA_NOTICE, STAGE_CUE, TURN_LINE, SUCCESS, DEMO, REASON_LINE, RECHECKED, INTRO, PENDING_NEW, UNSUPPORTED_APP, EYE_LEVEL });
 
 // The server decided against these; every other non-success outcome means no decision was made.
 const REFUSED = ['quality', 'liveness', 'nomatch', 'declined'];
@@ -194,11 +204,13 @@ function singleTurnText(state, reducedMotion) {
   const side = state.challenge.pose;
   if (state.getReady) return { line: 'ready' + side, sub: sub || 'Hold still until the arrow.', html: null };
   // The hold keeps naming the side, so nobody has to guess it when the arrow comes.
-  if (state.phase !== 'move') return { line: 'still', sub: state.glowNote ? GLOW_NOTE : sub || `Then turn ${side} with the arrow.`, html: null };
+  if (state.phase !== 'move') return { line: 'still', sub: state.glowNote ? GLOW_NOTE : sub || `Then gently turn ${side}, into the green.`, html: null };
+  if (state.guideOff) return state.paceDone ? { line: 'turn-hold', sub, html: TURN_LINE.hold } : { line: 'plain' + side, sub, html: null };
   // Until the meter shows progress, show the instruction itself.
+  const ask = 'turn' + side;
   const started = state.turn && !(state.turn === 'more' && !state.turnFill);
   const advice = started ? turnLine(state.turn, side) : null;
-  return { line: advice ? 'turn-' + state.turn : 'turn' + side, sub, html: advice };
+  return { line: advice ? 'turn-' + state.turn : ask, sub, html: advice };
 }
 
 export function render(state, { guide, focus }) {
@@ -212,10 +224,6 @@ export function render(state, { guide, focus }) {
 
   if (v === 'loading') {
     eyebrow = 'Your account'; title = 'One<br><em>moment.</em>';
-  } else if (v === 'signin' && state.noFace && state.adminNoFace) {
-    eyebrow = 'Admin access'; title = 'Admin face<br><em>not set up.</em>';
-    lead = 'For security, a face can’t be added to an admin account with a password alone. Ask the Ameritec team to set up your face.';
-    action = `<button class="account-create" id="result-signout"${busy ? ' aria-disabled="true"' : ''}>Sign out</button>`;
   } else if (v === 'signin' && state.noFace) {
     eyebrow = 'Face check'; title = 'No face saved<br><em>for this email.</em>';
     lead = 'Check the email and try again. New here? Create an account, which saves your face as its last step. If your saved face ran out, ask the Ameritec team to reset your account.';
@@ -233,6 +241,8 @@ export function render(state, { guide, focus }) {
   } else if (v === 'unsupported') {
     eyebrow = 'Your browser'; title = 'This browser<br><em>can’t run the check.</em>';
     lead = 'A face check needs a camera and a current browser on a secure connection. Try the latest Chrome, Safari, Edge or Firefox on a phone or laptop with a camera.';
+    body = `<p class="notice">${UNSUPPORTED_APP}</p>`;
+    if (state.signedIn) action = `<button class="account-create" id="result-signout"${busy ? ' aria-disabled="true"' : ''}>Sign out</button>`;
   } else if (v === 'unavailable') {
     eyebrow = 'Your account'; title = 'We couldn’t<br><em>load your account.</em>'; lead = 'Check your connection and try again. Nothing has started.';
     action = primary('Try again', busy);
@@ -268,13 +278,13 @@ export function render(state, { guide, focus }) {
     const [t, l, label] = OUTCOMES[state.outcome] ?? OUTCOMES.server;
     eyebrow = refused ? verdict : 'Face check';
     title = t;
-    const againUnknown = state.outcome === 'uncertain' && state.rechecked;
+    const againUnknown = ['uncertain', 'pending'].includes(state.outcome) && state.rechecked;
     lead = (['liveness', 'quality'].includes(state.outcome) && REASON_LINE[state.scores?.reason]) || (againUnknown ? RECHECKED.lead : l);
     if (state.retryAfter) body += `<p class="notice">${waitLine(state.retryAfter)}</p>`;
-    action = primary(label, busy, !!state.retryAfter); // inactive until the Retry-After countdown ends
+    action = primary(againUnknown ? RECHECKED.button : label, busy, !!state.retryAfter); // inactive until the Retry-After countdown ends
     const off = busy ? ' aria-disabled="true"' : '';
-    if (againUnknown) action += `<button class="privacy-link" id="new-check"${off}>${RECHECKED.button}</button>`;
-    if (state.outcome === 'pending') action += `<button class="privacy-link" id="new-check"${off}>${PENDING_NEW}</button>`;
+    if (againUnknown) action += `<button class="privacy-link" id="recheck"${off}>${RECHECKED.again}</button>`;
+    else if (state.outcome === 'pending') action += `<button class="privacy-link" id="new-check"${off}>${PENDING_NEW}</button>`;
     if (state.outcome === 'nomatch') action += `<button class="account-create" id="result-signout"${off}>Sign out</button>`;
     if (state.busy === 'recheck') body += '<p class="notice" role="status">Checking your existing result. No new check has started.</p>';
     note = '';
@@ -362,7 +372,11 @@ export function render(state, { guide, focus }) {
   const preparing = v === 'camera' && state.preparing;
   const waitingLine = loading ? 'loading' : state.paused ? 'paused' : STAGE_CUE[state.notice] ? state.notice : preparing && placed ? 'starting' : guided ? state.framing ?? 'find' : v === 'camera' && state.cameraLive ? 'tap' : 'framing';
   const text = stageText(state, guide.reducedMotion);
-  $('stage-cue').innerHTML = (text.html ?? STAGE_CUE[text.line ?? waitingLine]) + (text.sub ? `<small>${text.sub}</small>` : '');
+  // Before the check starts the page says where to hold the camera: a face seen from below is
+  // hard to follow.
+  const placing = v === 'camera' && !loading ? EYE_LEVEL : '';
+  const under = text.sub || placing;
+  $('stage-cue').innerHTML = (text.html ?? STAGE_CUE[text.line ?? waitingLine]) + (under ? `<small>${under}</small>` : '');
   // One ring segment per SDK frame.
   $('stage-ring').setAttribute('pathLength', state.frame?.total ?? 12);
   $('stage-ring').setAttribute('stroke-dasharray', state.frame ? Array(state.frame.index).fill('.82 .18').join(' ') + ' 0 ' + state.frame.total : '0 12');
@@ -371,7 +385,7 @@ export function render(state, { guide, focus }) {
   $('stage-ui').classList.toggle('settling', capture && (single ? state.phase !== 'move' && !state.getReady : state.cue?.pose === 'forward'));
   $('stage-ui').classList.toggle('wrongway', single && state.phase === 'move' && state.turn === 'wrong');
   // The hold bar lasts as long as the engine's hold (settle_ms).
-  $('stage-ui').style.setProperty('--settle-ms', single && Number.isFinite(state.challenge.settleMs) ? `${+state.challenge.settleMs}ms` : '3.2s');
+  $('stage-ui').style.setProperty('--settle-ms', `${single && Number.isFinite(state.challenge.settleMs) ? +state.challenge.settleMs : SETTLE_MS_MAX}ms`);
   // The arrow ("Wait for the arrow") shows on the asked side from the moment the turn is asked
   // until it is held. For HEAD_SEQUENCE it shows while the sentence asks for a turn.
   const side = single ? state.challenge.pose : state.cue?.pose;
@@ -381,9 +395,14 @@ export function render(state, { guide, focus }) {
   // The single-turn meter shows progress towards the asked side, then the hold filling over
   // TURN_HOLD_MS. It's decorative since the line says the same in words.
   const metered = single && state.phase === 'move';
-  $('turn-meter').hidden = !metered;
-  $('turn-meter').dataset.zone = metered ? state.turn ?? 'more' : '';
-  $('turn-meter').dataset.fill = metered ? String(state.turnFill ?? 0) : '';
+  const track = $('turn-track');
+  track.hidden = !metered || state.guideOff; // no marker without the face guide, so no bar
+  track.dataset.zone = metered ? state.turn ?? 'more' : '';
+  track.classList.toggle('left', metered && side === 'left');
+  track.classList.toggle('guided', metered && !state.guideOff);
+  if (!metered) renderTrackHead(null);
+  track.style.setProperty('--zone-from', `${trackAt(GREEN_FROM) * 100}%`);
+  track.style.setProperty('--zone-to', `${trackAt(GREEN_TO) * 100}%`);
   $('stage-ui').style.setProperty('--hold-ms', `${TURN_HOLD_MS}ms`);
   // With the face guide the check starts itself. Start is the fallback when the guide can't run.
   $('stage-actions').innerHTML = v === 'camera' && !state.preparing
@@ -398,11 +417,15 @@ export function render(state, { guide, focus }) {
   const cueSaid = single ? spoken(text.html ?? STAGE_CUE[text.line]) + (state.glowNote ? ' ' + GLOW_NOTE : '')
     : capture ? (state.cue ? CUE_SAY[state.cue.pose] : '') : '';
   const said = capture ? [cueSaid, framesSaid].filter(Boolean).join(' ') : processing ? 'Done. You can relax, we’re checking your result.'
-    : v === 'camera' ? spoken(STAGE_CUE[waitingLine])
+    : v === 'camera' ? spoken(STAGE_CUE[waitingLine]) + (placing ? ' ' + placing : '')
     : result ? verdict + '.' + (state.retryAfter ? ' ' + waitSaid(state.retryAfter) : '') : state.busy === 'camera' ? 'Opening camera. Allow access in your browser’s prompt, or choose Cancel.' : '';
   // Some screen readers repeat the same words if they're written again.
   if ($('announcement').textContent !== said) $('announcement').textContent = said;
   if (focus) (stage ? $('stage-cue') : $('screen').querySelector('h2')).focus({ preventScroll: stage });
+}
+
+export function renderTrackHead(delta) {
+  $('turn-track')?.style.setProperty('--head', String(trackAt(delta)));
 }
 
 export function renderMotion(guide) {

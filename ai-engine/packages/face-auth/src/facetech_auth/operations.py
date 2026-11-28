@@ -44,6 +44,8 @@ KEY_VERSION = "v1"
 LOCKOUT_FAILURES = 5
 LOCKOUT_WINDOW = 900  # seconds
 LOCKOUT_CODES = ("LIVENESS_FAIL", "CHALLENGE_FAIL")
+SOFT_LOCKOUT_FAILURES = 15
+SOFT_LOCKOUT_CODES = ("LOW_QUALITY",)
 
 # A scan is a replay when REPLAY_MIN_FRAMES of its frame hashes are within
 # REPLAY_MAX_DISTANCE bits of the hash at the same position (give or take
@@ -332,25 +334,35 @@ class PostgresOperations:
                 .limit(LOCKOUT_FAILURES)
             ).scalars()
         )
-        recent = list(
-            connection.execute(
-                sa.select(s.operations.c.created_at)
-                .where(
-                    s.operations.c.tenant == tenant,
-                    s.operations.c.subject_id == subject,
-                    s.operations.c.created_at > now - LOCKOUT_WINDOW,
-                    s.operations.c.state == "completed",
-                    s.operations.c.result["error"].astext.in_(LOCKOUT_CODES),
-                )
-                .order_by(s.operations.c.created_at.desc())
-                .limit(LOCKOUT_FAILURES)
-            ).scalars()
-        )
+        def refused(codes, limit):
+            return list(
+                connection.execute(
+                    sa.select(s.operations.c.created_at)
+                    .where(
+                        s.operations.c.tenant == tenant,
+                        s.operations.c.subject_id == subject,
+                        s.operations.c.created_at > now - LOCKOUT_WINDOW,
+                        s.operations.c.state == "completed",
+                        s.operations.c.result["error"].astext.in_(codes),
+                    )
+                    .order_by(s.operations.c.created_at.desc())
+                    .limit(limit)
+                ).scalars()
+            )
+
+        recent = refused(LOCKOUT_CODES, LOCKOUT_FAILURES)
         if len(recent) >= LOCKOUT_FAILURES:
             raise Denied(
                 "TOO_MANY_ATTEMPTS",
                 429,
                 retry_after=max(1, recent[-1] + LOCKOUT_WINDOW - now),
+            )
+        retryable = refused(SOFT_LOCKOUT_CODES, SOFT_LOCKOUT_FAILURES)
+        if len(retryable) >= SOFT_LOCKOUT_FAILURES:
+            raise Denied(
+                "TOO_MANY_ATTEMPTS",
+                429,
+                retry_after=max(1, retryable[-1] + LOCKOUT_WINDOW - now),
             )
         if len(recent) + len(inflight) >= LOCKOUT_FAILURES:
             # Retry once the oldest in-flight scan's lease has run out.

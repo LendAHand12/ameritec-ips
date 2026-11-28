@@ -179,10 +179,10 @@ export function createFaceSession(options: FaceSessionOptions): FaceSession {
             if (probe?.lost === true) { if (!faceLostSince) faceLostSince = env.now(); } else faceLostSince = 0;
             return;
           }
-          guideStep(guide, elapsed, probe?.height ?? null);
-          const next: CapturePhase = guide.phase === 'hold' ? 'hold' : 'move';
+          if (!singleTurn) guideStep(guide, elapsed, probe?.height ?? null);
+          const next: CapturePhase = elapsed < guide.settle ? 'hold' : 'move';
           if (next !== phase) { phase = next; emit({ type: 'phase', phase }); }
-          emit({ type: 'guide', phase: guide.phase, progress: guide.progress });
+          if (!singleTurn) emit({ type: 'guide', phase: guide.phase, progress: guide.progress });
 
           if (probe?.lost === true) { if (!faceLostSince) faceLostSince = env.now(); } else faceLostSince = 0;
         },

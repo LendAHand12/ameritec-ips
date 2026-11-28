@@ -17,5 +17,6 @@ export { CAMERA_CONSTRAINTS } from './camera/camera.ts';
 // Other timing constants stay in internal.ts, outside the public API.
 export { CUE_FORWARD, cueTurn, FRAME_COUNT } from './constants.ts';
 export {
-  SINGLE_TURN_CAPTURE_MS, SINGLE_TURN_HOLD_FRAMES, SINGLE_TURN_SETTLE_MS_MAX, SINGLE_TURN_SETTLE_MS_MIN,
+  SINGLE_TURN_ADVISED_TURN, SINGLE_TURN_CAPTURE_MS, SINGLE_TURN_HOLD_FRAMES, SINGLE_TURN_SETTLE_MS_MAX,
+  SINGLE_TURN_SETTLE_MS_MIN, SINGLE_TURN_TOO_FAR,
 } from './constants.ts';

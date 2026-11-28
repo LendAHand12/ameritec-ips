@@ -101,7 +101,7 @@ const BY_CODE = {
   LOW_QUALITY: 'quality',
   LIVENESS_FAIL: 'liveness',
   CHALLENGE_FAIL: 'liveness',
-  CHALLENGE_INVALID: 'retry',
+  CHALLENGE_INVALID: 'unusable',
   OPERATION_EXPIRED: 'retry',
   USER_NOT_FOUND: 'notenrolled',
   TEMPLATE_EXPIRED: 'notenrolled',
@@ -112,12 +112,13 @@ const BY_CODE = {
   // The engine ran but didn't finish, usually by hitting its scan deadline.
   MODEL_UNAVAILABLE: 'slow',
   OPERATION_IN_PROGRESS: 'pending',
-  OPERATION_INTERRUPTED: 'retry',
+  OPERATION_INTERRUPTED: 'unusable',
   ROUND_CLOSED: 'closed',
   ROUND_UNCONFIGURED: 'closed',
 };
 
 export function errorOutcome(code, status) {
+  if (code === 'OPERATION_EXPIRED' && status === 409) return 'unusable';
   if (typeof code === 'string' && BY_CODE[code]) return BY_CODE[code];
   if (status === 401) return 'expired';
   if (status === 429 || status === 503) return 'busy';

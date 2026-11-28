@@ -496,4 +496,71 @@ test('HEAD_SEQUENCE action events carry a structured cue with their sentence', a
   const actions = h.events.flatMap((e) => (e.type === 'action' ? [e] : []));
   assert.deepEqual(actions.map((a) => a.cue), ['forward', 'right', 'left']);
   assert.deepEqual(actions.map((a) => a.text), [CUE_FORWARD, cueTurn('RIGHT'), cueTurn('LEFT')]);
+  assert.equal(cueTurn('LEFT'), 'Turn your head to your left. Then hold.');
+  assert.equal(cueTurn('RIGHT'), 'Turn your head to your right. Then hold.');
+});
+
+test('single turn: phase events mark the hold and the turn, and no height guide is sent', async () => {
+  for (const action of ['LOOK_LEFT', 'LOOK_RIGHT'] as const) {
+    let firstFrame = 0;
+    const h = harness({
+      fetch: (url) => (url.includes('/challenge')
+        ? json(200, { nonce: NONCE, action, params: { settle_ms: 2500, target: 0.4 } })
+        : verified()),
+      probe: () => ({ height: 0.5, lost: false }),
+      onEvent: (e) => { if (e.type === 'frame' && e.index === 1) firstFrame = e.ts; },
+    });
+    const r = await h.run(h.session.verify('user-1'));
+    assert.equal(r.ok, true);
+    assert.equal(h.events.filter((e) => e.type === 'guide').length, 0);
+    const phases = h.events.flatMap((e) => (e.type === 'phase' ? [e.phase] : []));
+    assert.deepEqual(phases, ['hold', 'move', 'landing']);
+    const frames = h.events.flatMap((e) => (e.type === 'frame' ? [e.ts - firstFrame] : []));
+    const moveAt = h.events.findIndex((e) => e.type === 'phase' && e.phase === 'move');
+    const before = h.events.slice(0, moveAt).filter((e) => e.type === 'frame').length;
+    assert.ok(before >= 4, 'frames 0-3 are taken in the hold');
+    assert.ok(frames.slice(0, 4).every((t) => t <= 2500));
+  }
+});
+
+test('MOVE_CLOSER keeps its height guide', async () => {
+  const h = harness({
+    fetch: (url) => (url.includes('/challenge')
+      ? json(200, { nonce: NONCE, action: 'MOVE_CLOSER', params: { settle_ms: 1600, target: 0.3 } })
+      : verified()),
+    probe: () => ({ height: 0.5, lost: false }),
+  });
+  const r = await h.run(h.session.verify('user-1'));
+  assert.equal(r.ok, true);
+  assert.ok(h.events.some((e) => e.type === 'guide'));
+});
+
+test('a locked-out verify refused at the challenge is TOO_MANY_ATTEMPTS with its wait, not a network error', async () => {
+  for (const [header, waitMs] of [['30', 30_000], ['900', 900_000], ['86400', 900_000]] as const) {
+    const h = harness({
+      fetch: (url) => (url.includes('/challenge')
+        ? json(429, { error: 'TOO_MANY_ATTEMPTS', retry_after: Number(header) }, { 'Retry-After': header })
+        : verified()),
+    });
+    const r = await h.run(h.session.verify('user-1'));
+    assert.equal(r.ok, false);
+    if (r.ok) return;
+    assert.equal(r.code, 'CHALLENGE_UNAVAILABLE');
+    assert.equal(r.engineCode, 'TOO_MANY_ATTEMPTS');
+    assert.equal(r.httpStatus, 429);
+    assert.equal(r.retryAfterMs, waitMs);
+    assert.equal(r.retryable, false);
+    assert.equal(r.sent, false);
+    assert.equal(scanPosts(h).length, 0);
+  }
+});
+
+test('a busy refusal at the challenge keeps the short Retry-After cap', async () => {
+  const h = harness({
+    fetch: (url) => (url.includes('/challenge')
+      ? json(503, { error: 'BUSY' }, { 'Retry-After': '900' })
+      : verified()),
+  });
+  const r = await h.run(h.session.verify('user-1'));
+  assert.ok(!r.ok && r.engineCode === 'BUSY' && r.retryAfterMs === 60_000);
 });
