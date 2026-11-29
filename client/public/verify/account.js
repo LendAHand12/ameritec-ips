@@ -76,8 +76,6 @@ export async function readAccount(session) {
   const enrolled = r.body.enrolled;
   const renewal = !enrolled && REASONS.has(r.body.reason) ? r.body.reason : null;
   if (session.verifyOnly) return enrolled ? { state: 'ready', mode: 'verify', replace: false, renewal: null } : { state: 'noface' };
-  // An admin's face is never first saved on a password alone. /auth/check refuses that enroll too.
-  if (session.admin && !enrolled) return { state: 'noface', admin: true };
   if (enrolled && replace) return { state: 'ready', mode: session.faceFresh ? 'enroll' : 'verify', replace: true, renewal };
   return { state: 'ready', mode: enrolled ? 'verify' : 'enroll', replace: false, renewal };
 }

@@ -4,7 +4,8 @@ export function initial() {
   return {
     view: 'loading',      // loading | signin | unsupported | unavailable | intro | demo | ready | camera | capture | processing | result
     noFace: false,
-    adminNoFace: false,   // an admin account with no saved face: only the team can set it up
+    verifyOnly: false,
+    signedIn: false,
     demoSeen: false,      // the automatic demo runs once per visit
     mode: null,           // 'enroll' | 'verify'
     name: null,
@@ -20,6 +21,7 @@ export function initial() {
     notice: null,         // why the scan last restarted in place: 'moved' | 'unsteady' | 'away'
     restartStreak: 0,     // restarts in a row since the camera opened or a scan was sent
     paused: false,        // RESTART_CAP restarts in a row: wait for Try again instead of restarting
+    lenient: false,       // sign-up, Try again after a pause: the next scan is not restarted by the page
     getReady: false,      // single turn: the side is named before recording starts (main.js GET_READY_MS)
     previewPose: 'left',  // demo: the side the clay head turns to ('left' | 'right')
     demoStep: 0,          // demo: index into cues.js DEMO_STEPS
@@ -30,6 +32,9 @@ export function initial() {
     turn: null,           // single turn only: the meter's zone (framing.js turnStep)
     turnFill: 0,          // single turn only: 0-3 quarters towards the asked turn (zone 'more')
     turnFar: false,
+    paceCount: 0,
+    paceFaster: false,
+    paceDone: false,
     glowNote: false,      // glow capture: the one-time colour note is showing
     outcome: null,
     scores: null,         // numbers the server sent with its decision, shown on the result
@@ -43,19 +48,22 @@ export function initial() {
 const same = (state) => ({ state, effect: null });
 const to = (state, patch, effect = null) => ({ state: { ...state, ...patch }, effect });
 // Everything one capture showed. Cleared whenever a capture starts or ends.
-const FRESH = { cue: null, frame: null, challenge: null, phase: null, turn: null, turnFill: 0, turnFar: false, glowNote: false, getReady: false };
+const FRESH = { cue: null, frame: null, challenge: null, phase: null, turn: null, turnFill: 0, turnFar: false, paceCount: 0, paceFaster: false, paceDone: false, glowNote: false, getReady: false };
 const TOO_FAR = Object.freeze({ hint: 'turn_smaller', reason: 'tracking' });
 // framing.js turnStep's zones. They only pick the advice line.
 const TURN_ZONES = new Set(['more', 'hold', 'held', 'far', 'wrong', 'lost', 'one']);
 const SIDES = new Set(['left', 'right']);
 const DEMO_START = { view: 'demo', demoSeen: true, demoStep: 0, previewPose: 'left' };
 // The line shown after an automatic restart, by main.js's reason for it.
-const NOTICE_OF = { stillness: 'unsteady', angle: 'unsteady', moved: 'moved', lost: 'away' };
+const NOTICE_OF = { stillness: 'unsteady', angle: 'unsteady', moved: 'moved', lost: 'away', hopeless: 'further' };
 // After this many restarts in a row the page stops and waits for Try again. Nothing is sent,
 // so a person who can't settle doesn't use up attempts on the server.
 export const RESTART_CAP = 3;
 
 function result(state, e) {
+  if (e.outcome === 'notenrolled' && state.verifyOnly) {
+    return to(state, { view: 'signin', registration: true, noFace: true, busy: null, cameraLive: false, cameraError: null, ...FRESH, outcome: null });
+  }
   if (CAMERA_ERRORS.has(e.outcome)) {
     return to(state, { view: 'ready', busy: null, cameraLive: false, cameraError: e.outcome, ...FRESH });
   }
@@ -86,12 +94,12 @@ export function step(state, e) {
       if (e.type === 'LOADED') {
         return to(state, {
           view: e.mode === 'enroll' ? 'intro' : 'ready', mode: e.mode, name: e.name ?? null,
-          replace: e.replace === true, renewal: e.renewal ?? null,
+          replace: e.replace === true, renewal: e.renewal ?? null, verifyOnly: e.verifyOnly === true,
         });
       }
       if (e.type === 'SIGNED_OUT') return to(state, { view: 'signin', registration: e.registration === true });
-      if (e.type === 'NO_FACE') return to(state, { view: 'signin', registration: true, noFace: true, adminNoFace: e.admin === true });
-      if (e.type === 'UNSUPPORTED') return to(state, { view: 'unsupported' });
+      if (e.type === 'NO_FACE') return to(state, { view: 'signin', registration: true, noFace: true });
+      if (e.type === 'UNSUPPORTED') return to(state, { view: 'unsupported', signedIn: e.signedIn === true });
       if (e.type === 'LOAD_FAILED') return to(state, { view: 'unavailable' });
       return same(state);
 
@@ -121,7 +129,7 @@ export function step(state, e) {
       if ((e.type === 'STOP' || e.type === 'HIDDEN') && state.busy === 'camera') return to(state, { busy: null, preparing: false, cameraLive: false }, 'stopCamera');
       if (e.type === 'DEMO' && !state.busy) return to(state, DEMO_START, 'playDemo');
       if (e.type === 'PRIMARY' && !state.busy) return to(state, { busy: 'camera', cameraError: null }, 'openCamera');
-      if (e.type === 'CAMERA_OK') return to(state, { view: 'camera', busy: null, cameraLive: true, cameraError: null, framing: 'find', guideLoading: !state.guideOff, notice: null, restartStreak: 0, paused: false }, 'startGuide');
+      if (e.type === 'CAMERA_OK') return to(state, { view: 'camera', busy: null, cameraLive: true, cameraError: null, framing: 'find', guideLoading: !state.guideOff, notice: null, restartStreak: 0, paused: false, lenient: false }, 'startGuide');
       if (e.type === 'CAMERA_FAILED') return to(state, { busy: null, cameraLive: false, cameraError: e.error });
       return same(state);
 
@@ -140,8 +148,11 @@ export function step(state, e) {
         // Without the guide the page can't measure stillness, so Start begins the scan.
         // The server's settle window still judges the capture.
         if (state.guideOff) return to(state, { view: 'capture', busy: 'scan', paused: false, ...FRESH }, 'startScan');
-        // With the guide this is Try again after a pause, which starts a fresh run of restarts.
-        return to(state, { preparing: true, paused: false, restartStreak: 0, notice: null }, 'prepare');
+        // With the guide this is Try again after a pause, which starts a fresh run of restarts. On
+        // sign-up the page then stops restarting and lets the engine judge the hold: a refused
+        // sign-up scan is not a counted attempt, and the person is not stuck in a loop. Sign-in keeps
+        // the page's restarts, because there a refused scan counts toward the lockout.
+        return to(state, { preparing: true, paused: false, restartStreak: 0, notice: null, lenient: state.lenient || (state.paused && state.mode === 'enroll') }, 'prepare');
       }
       if (e.type === 'PREPARED' && state.preparing && state.cameraLive && !state.guideOff) {
         return to(state, { view: 'capture', preparing: false, busy: 'scan', ...FRESH, notice: null }, 'startScan');
@@ -184,7 +195,11 @@ export function step(state, e) {
         const turnFar = state.turnFar || e.zone === 'far';
         return e.zone === state.turn && turnFill === state.turnFill ? same(state) : to(state, { turn: e.zone, turnFill, turnFar });
       }
-      if (e.type === 'SDK_UPLOADING') return to(state, { view: 'processing', restartStreak: 0 });
+      if (e.type === 'PACE' && state.challenge && state.phase === 'move') {
+        const pace = { paceCount: Math.max(0, Math.min(3, e.count | 0)), paceFaster: e.faster === true, paceDone: e.done === true };
+        return pace.paceCount === state.paceCount && pace.paceFaster === state.paceFaster && pace.paceDone === state.paceDone ? same(state) : to(state, pace);
+      }
+      if (e.type === 'SDK_UPLOADING') return to(state, { view: 'processing', restartStreak: 0, lenient: false });
       if (e.type === 'STOP' || e.type === 'HIDDEN') return { state, effect: 'cancelScan' };
       if (e.type === 'RESULT') return result(state, e);
       return same(state); // PREVIEW and PRIMARY are ignored during capture
@@ -197,12 +212,13 @@ export function step(state, e) {
     case 'result': {
       if (e.type === 'RECHECKED') return result(state, e);
       if (e.type === 'RETRY_TICK') return state.retryAfter && state.retryAfter !== e.seconds ? to(state, { retryAfter: e.seconds > 0 ? e.seconds : null }) : same(state);
-      const stuck = (state.outcome === 'uncertain' && state.rechecked) || state.outcome === 'pending';
-      if (e.type === 'NEW_CHECK' && stuck && !state.busy) {
-        return to(state, { view: 'ready', outcome: null, cameraError: null, rechecked: false }, 'forgetScan');
-      }
+      const stuck = state.rechecked && (state.outcome === 'uncertain' || state.outcome === 'pending');
+      const fresh = () => to(state, { view: 'ready', outcome: null, cameraError: null, rechecked: false }, 'forgetScan');
+      if (e.type === 'NEW_CHECK' && (stuck || state.outcome === 'pending') && !state.busy) return fresh();
+      if (e.type === 'RECHECK' && stuck && !state.busy) return to(state, { busy: 'recheck' }, 'recheck');
       if (e.type !== 'PRIMARY' || state.busy || state.retryAfter) return same(state);
       const o = state.outcome;
+      if (stuck) return fresh();
       if (o === 'success' && state.replace && state.mode === 'verify') return to(state, { view: 'intro', mode: 'enroll', outcome: null });
       if (o === 'success') return to(state, { busy: 'leaving' }, 'goWorkspace');
       if (o === 'expired' || o === 'expiring' || o === 'reauth' || o === 'changed') return to(state, { busy: 'leaving' }, 'goSignin');

@@ -1,7 +1,8 @@
 // Turns the face guide's cue (/shared/face-guide.js, 15 a second) into one steady line for the
 // camera screen. No DOM or timers. This only guides the person; the server decides the check.
+import { SINGLE_TURN_ADVISED_TURN, SINGLE_TURN_TOO_FAR } from '/sdk/index.js';
 import { visible, yawLogRatio } from '/shared/face-guide.js';
-import { TURN_HOLD_MS } from './cues.js';
+import { TURN_HOLD_MS, TURN_PACE_MS } from './cues.js';
 
 export const SETTLE_MS = 1000; // a new line must be true for this long before it is shown, so lines don't flash past
 
@@ -88,6 +89,12 @@ export const STALE_MS = 1000;
 export const STILL_YAW = 0.20, STILL_SHIFT = 0.10, STILL_SCALE = 0.15;
 export const BLIP_MS = 300;
 export const DISTURB_MS = 500;
+// Once the face has been placed and still, it may rest this far from straight without the count
+// starting again: someone resting right at START_FRONTAL_MAX would otherwise flip in and out.
+export const HOLD_FRONTAL_MAX = 0.65;
+// The detector can miss a face for a moment in poor light. During the hold a miss this long is
+// forgiven; the SDK's own face-lost limit (FACE_LOST_MS) is longer.
+export const LOST_MS = 1000;
 // When the scan starts, a slow laptop can pause the face guide while the SDK sets up its
 // capture. A pause this long in the hold still counts as losing the face.
 export const HOLD_STALE_MS = 2500;
@@ -99,8 +106,12 @@ export function sampleOf(g, dets, frame) {
 // During the hold only the same single face matters. Distance and centring cues ('far',
 // 'close', 'offcentre') don't count as losing it: a laptop user who settles back a little
 // isn't gone, and drifting from the start place is still 'moved' through STILL_SHIFT and STILL_SCALE.
+// A face seen from below (phone held low) or against a bright wall scores under the guide's
+// MIN_SCORE on and off. In the hold that is still the same face, down to this score.
+export const HOLD_MIN_SCORE = 0.6;
 export function holdSampleOf(g, dets, frame) {
-  if (!g.face || !g.shape?.ok || dets.length !== 1) return null;
+  const seen = g.shape?.ok || (g.shape?.reason === 'score' && g.shape.score >= HOLD_MIN_SCORE);
+  if (!g.face || !seen || dets.length !== 1) return null;
   const yaw = yawOf(dets, frame);
   return yaw === null ? null : { ...g.face, yaw };
 }
@@ -118,36 +129,43 @@ function strayOf(s, base, strict) {
   return null;
 }
 export function createPreparation() {
-  let samples = [], lastAt = -Infinity, current = null, baseline = null, badSince = null, blipSince = null, strict = false;
+  let samples = [], lastAt = -Infinity, current = null, baseline = null, badSince = null, blipSince = null, strict = false, placed = false;
   return {
-    reset() { samples = []; baseline = null; badSince = null; blipSince = null; lastAt = -Infinity; current = null; strict = false; },
+    reset() { samples = []; baseline = null; badSince = null; blipSince = null; lastAt = -Infinity; current = null; strict = false; placed = false; },
     tick(sample, now) {
       if (now - lastAt > STALE_MS) { samples = []; blipSince = null; }
       lastAt = now; current = sample;
-      if (!frontal(sample) || samples.some(x => !near(sample, x.sample))) {
+      const facingOk = placed ? facing(sample, HOLD_FRONTAL_MAX) : frontal(sample);
+      if (!facingOk || samples.some(x => !near(sample, x.sample))) {
         blipSince ??= now;
         if (now - blipSince < BLIP_MS) return false;
         samples = [];
-        if (!frontal(sample)) return false;
+        if (!facingOk) return false;
       }
       blipSince = null;
       samples.push({ sample, now });
       // Retain the sample just before the readiness boundary.
       while (samples.length > 1 && now - samples[1].now >= READY_MS) samples.shift();
+      if (now - samples[0].now >= READY_MS) placed = true;
       return now - samples[0].now >= READY_MS;
     },
     begin(now) {
       const fresh = now - lastAt <= STALE_MS;
-      baseline = fresh && samples.length ? middle(samples.map(x => x.sample)) : fresh && frontal(current) ? { ...current } : null;
+      baseline = fresh && samples.length ? middle(samples.map(x => x.sample)) : fresh && facing(current, HOLD_FRONTAL_MAX) ? { ...current } : null;
       badSince = null;
     },
     requireFrontal(on) { strict = on === true; },
+    // What disturbed() would report once DISTURB_MS runs out. For the ?debug=1 readout only.
+    stray() { return baseline ? strayOf(current, baseline, strict) : null; },
     disturbed(now) {
-      if (now - lastAt > HOLD_STALE_MS || !baseline) return 'lost';
-      const stray = strayOf(current, baseline, strict);
+      if (now - lastAt > HOLD_STALE_MS) return 'lost';
+      // No start place yet (the face was out of sight or too far round as recording began):
+      // take the first usable reading instead of restarting at once.
+      if (!baseline && facing(current, HOLD_FRONTAL_MAX)) baseline = { ...current };
+      const stray = baseline ? strayOf(current, baseline, strict) : facing(current, Infinity) ? 'angle' : 'lost';
       if (!stray) { badSince = null; return null; }
       badSince ??= now;
-      return now - badSince >= DISTURB_MS ? stray : null;
+      return now - badSince >= (stray === 'lost' ? LOST_MS : DISTURB_MS) ? stray : null;
     },
   };
 }
@@ -159,15 +177,13 @@ export function createPreparation() {
 // Yaw uses the engine's measure (face-guide.js yawLogRatio, after pose.py yaw_log_ratio), so the
 // numbers below are in engine units. The baseline is the median yaw during the hold, like the
 // engine's, and delta is (yaw - baseline) times the asked side's sign (cues.js TURN_SIGN).
-export const TURN_MARGIN = 0.25;            // liveness YAW_RAMP_SPAN, where the turn scores in full
-export const TURN_TARGET_FALLBACK = 0.475;  // top of the engine's issued band, if no target came
 export const TURN_WRONG = 0.15;             // this far the other way shows "Other way"
-// "Not so far" shows when the nose passes an eye (the engine has no yaw then) or delta exceeds
-// this, about 32 degrees, just short of where face-guide.js NOSE_OFFSET_MAX stops recognising a
-// face. It sits well above the target because real phone turns of 0.94-2.39 pass, and a
-// tighter bound would nag people who are doing it right.
-export const TURN_FAR = 1.5;
-export const GEOMETRY_REACH = 1.2;
+export const GREEN_FROM = 0.9 * SINGLE_TURN_ADVISED_TURN;
+export const GREEN_TO = SINGLE_TURN_TOO_FAR; // past this the engine starts losing the face
+export const TRACK_SPAN = GREEN_TO + 0.5;
+export const PACE_BEHIND_MS = 500;
+export const HOPELESS_TURN_MAX = 0.5;
+export const HOPELESS_MIN_TICKS = 15;
 export const ZONE_TICKS = 3; // a new zone must repeat ~200 ms (15 Hz) before it is shown
 // Hold stillness is judged the way liveness.py judges the settle window: one reading per
 // 700 ms (the SDK's single-turn frame cadence), the one furthest from the median dropped from
@@ -191,12 +207,12 @@ export function turnReading(g, dets, frame) {
   return { faces: 1, yaw: r ? r.yaw : null, crossed: r ? r.crossed : 0 };
 }
 
-/** @param {{sign?: number, target?: number|null}} challenge  side sign and the engine's target */
-export function createTurnMeter({ sign = 1, target = null } = {}) {
-  const t = Number.isFinite(target) && target > 0 ? target : TURN_TARGET_FALLBACK;
+/** @param {{sign?: number}} challenge  side sign */
+export function createTurnMeter({ sign = 1 } = {}) {
   return {
-    sign: sign < 0 ? -1 : 1, reach: Math.max(t + TURN_MARGIN, GEOMETRY_REACH), settle: [], settleAt: [], baseline: null,
+    sign: sign < 0 ? -1 : 1, reach: GREEN_FROM, settle: [], settleAt: [], baseline: null,
     zone: null, fill: 0, pending: null, count: 0, holdSince: null, out: 0, held: false,
+    delta: null, peak: -Infinity, ticks: 0, unread: 0, notOne: false,
   };
 }
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b), n = s.length; return n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2; };
@@ -238,7 +254,8 @@ function rawZone(M, r) {
   M.baseline ??= M.settle.length ? median(M.settle) : r.yaw;
   const delta = (r.yaw - M.baseline) * M.sign;
   M.delta = delta;
-  if (delta > TURN_FAR) return 'over';
+  M.peak = Math.max(M.peak, delta);
+  if (delta > GREEN_TO) return 'over';
   if (delta < -TURN_WRONG) return 'wrong';
   return delta >= M.reach ? 'reached' : 'more';
 }
@@ -254,6 +271,9 @@ export function turnStep(M, reading, phase, now) {
     if (reading && reading.faces === 1 && Number.isFinite(reading.yaw)) { M.settle.push(reading.yaw); M.settleAt.push(now); }
     return { zone: M.zone, fill: M.fill };
   }
+  M.ticks++;
+  if (!reading || reading.faces !== 1) M.notOne = true;
+  else if (!Number.isFinite(reading.yaw)) M.unread++;
   const raw = rawZone(M, reading);
   // The hold timer gets the same ~200 ms grace as the line, so one noisy tick doesn't restart it.
   if (raw === 'reached' || raw === 'over') { M.out = 0; M.holdSince ??= now; }
@@ -269,4 +289,56 @@ export function turnStep(M, reading, phase, now) {
   } else if (want !== M.pending) { M.pending = want; M.count = 1; }
   else if (++M.count >= ZONE_TICKS) { M.zone = want; M.pending = null; M.count = 0; }
   return { zone: M.zone, fill: M.zone === 'more' ? M.fill : 0 };
+}
+
+export function hopelessTurn(M, { guideOff = false } = {}) {
+  if (guideOff || !M || !M.settle.length) return false;
+  return M.ticks >= HOPELESS_MIN_TICKS && !M.notOne && M.unread === 0 && M.peak < HOPELESS_TURN_MAX;
+}
+
+export const dotDelta = (ms) => SINGLE_TURN_ADVISED_TURN * Math.max(0, Math.min(1, ms / TURN_PACE_MS));
+export const trackAt = (delta) => (Number.isFinite(delta) ? Math.max(0, Math.min(1, delta / TRACK_SPAN)) : 0);
+
+export function createPace() { return { behindSince: null, faster: false }; }
+
+/**
+ * @param ms time since the SDK's move phase
+ * @param delta the meter's latest delta, or null without a reading
+ * @returns {{count: number, faster: boolean, done: boolean}}
+ */
+export function paceStep(S, ms, delta, now) {
+  const behind = Number.isFinite(delta) && dotDelta(ms) - delta > TRACK_SPAN / 4;
+  if (!behind) { S.behindSince = null; S.faster = false; }
+  else { S.behindSince ??= now; if (now - S.behindSince >= PACE_BEHIND_MS) S.faster = true; }
+  const done = ms >= TURN_PACE_MS;
+  return { count: done ? 0 : Math.min(3, Math.ceil(3 * (TURN_PACE_MS - ms) / TURN_PACE_MS)), faster: S.faster, done };
+}
+
+export function createCaptureWatch(preparation) {
+  return { preparation, meter: null, started: false, moving: false };
+}
+export function watchInstruction(W, sign) {
+  W.meter = createTurnMeter({ sign });
+}
+export function watchCaptureStart(W, now) {
+  if (W.started) return;
+  W.started = true;
+  W.preparation.begin(now);
+}
+export function watchMove(W) { W.moving = true; }
+export const watchingStill = (W) => W.started && !W.moving;
+
+/** @returns {{restart: string|null, turn: {zone: string|null, fill: number}|null}} */
+export function watchTick(W, hold, reading, now) {
+  let restart = null, turn = null;
+  if (!W.moving) {
+    W.preparation.tick(hold, now);
+    if (W.started) restart = W.preparation.disturbed(now);
+  }
+  if (W.meter && (W.started || W.moving)) {
+    const r = turnStep(W.meter, reading, W.moving ? 'move' : 'hold', now);
+    if (W.moving) turn = r;
+    else if (!restart && holdMoved(W.meter)) restart = 'stillness';
+  }
+  return { restart, turn };
 }

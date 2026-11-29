@@ -12,7 +12,7 @@ RUN npm ci --omit=dev --ignore-scripts
 # makes the ML-DSA-44 keys.
 FROM ${BASE} AS pki
 RUN apt-get update \
- && apt-get install -y --no-install-recommends openssl=3.5.7-1~deb13u3 \
+ && apt-get install -y --no-install-recommends openssl=3.5.9-1~deb13u1 \
  && rm -rf /var/lib/apt/lists/*
 
 FROM ${BASE} AS runtime

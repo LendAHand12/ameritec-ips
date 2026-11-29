@@ -3,7 +3,7 @@
 // Events name their pose in `cue`. An event without one falls back to matching the SDK's own
 // sentences, imported so they can't drift. Anything else maps to null and the head stays put.
 import {
-  CUE_FORWARD, cueTurn, SINGLE_TURN_CAPTURE_MS, SINGLE_TURN_HOLD_FRAMES, SINGLE_TURN_SETTLE_MS_MIN,
+  CUE_FORWARD, cueTurn, SINGLE_TURN_CAPTURE_MS, SINGLE_TURN_HOLD_FRAMES, SINGLE_TURN_SETTLE_MS_MAX, SINGLE_TURN_SETTLE_MS_MIN,
 } from '/sdk/index.js';
 
 const CUES = new Set(['forward', 'left', 'right']);
@@ -42,6 +42,8 @@ export const TURN_SIGN = { left: 1, right: -1 };
 // SINGLE_TURN_CAPTURE_MS apart (1.4 s). The demo and hold meter use this so neither shows a
 // tick before the engine could see a held turn.
 export const TURN_HOLD_MS = SINGLE_TURN_HOLD_FRAMES * SINGLE_TURN_CAPTURE_MS;
+export const TURN_PACE_MS = 1500;
+export const SETTLE_MS_MAX = SINGLE_TURN_SETTLE_MS_MAX;
 const SETTLE_S = Math.round(SINGLE_TURN_SETTLE_MS_MIN / 1000);
 
 // The single turn as five steps. This table feeds the demo's list and captions, the help
@@ -55,7 +57,7 @@ const SETTLE_S = Math.round(SINGLE_TURN_SETTLE_MS_MIN / 1000);
 export const DEMO_STEPS = Object.freeze([
   { key: 'frame', ms: 1800, pose: 'forward', turnMs: 0, list: 'Frame your face in the oval.', say: () => 'Frame your face in the oval.' },
   { key: 'still', ms: SINGLE_TURN_SETTLE_MS_MIN, pose: 'forward', turnMs: 0, list: `Hold still (about ${SETTLE_S} seconds).`, say: () => `Hold still for about ${SETTLE_S} seconds.` },
-  { key: 'turn', ms: 2000, pose: 'side', turnMs: 1700, list: 'Turn slowly the way the arrow shows: left or right, chosen each time.', say: (side) => `Now turn slowly to your ${side}, the way the arrow shows.` },
+  { key: 'turn', ms: TURN_PACE_MS, pose: 'side', turnMs: TURN_PACE_MS, list: 'Gently turn the way the arrow shows and stop in the green: left or right, chosen each time.', say: (side) => `Now gently turn to your ${side}, the way the arrow shows.` },
   { key: 'hold', ms: TURN_HOLD_MS, pose: 'side', turnMs: 0, list: 'Hold until the tick.', say: () => 'Hold it there until the tick.' },
   { key: 'relax', ms: 2600, pose: 'forward', turnMs: 900, list: 'Relax while we check.', say: () => '✓ Done. Relax while we check.' },
 ].map(Object.freeze));
