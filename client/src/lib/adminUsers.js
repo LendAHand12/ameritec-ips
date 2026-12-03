@@ -1,7 +1,16 @@
+// KYC is complete with the 3 identity photos and the face; nobody reviews it (server User.js kycStatusOf)
 export const KYC_STATUS = {
-  pending: { label: 'Pending Review', tone: 'warning' },
-  approved: { label: 'Approved', tone: 'success' },
+  pending: { label: 'KYC Incomplete', tone: 'warning' },
+  approved: { label: 'KYC Complete', tone: 'success' },
   rejected: { label: 'Rejected', tone: 'danger' },
+}
+
+// The admin review of the 3 identity photos (server User.js ID_REVIEW)
+export const ID_REVIEW = {
+  none: { label: 'Photos missing', tone: 'neutral' },
+  pending: { label: 'Photos to review', tone: 'warning' },
+  approved: { label: 'Photos approved', tone: 'success' },
+  rejected: { label: 'Photos rejected', tone: 'danger' },
 }
 
 export const ACCOUNT_STATUS = {

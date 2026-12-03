@@ -85,18 +85,15 @@ export const resetPasswordSchema = z
 
 export const resendVerificationSchema = z.object({ email: emailSchema })
 
+const password = z.string().min(1, 'Password is required').max(200)
+
 export const loginSchema = z.discriminatedUnion('method', [
-  z.object({
-    method: z.literal('email'),
-    email: emailSchema,
-    password: z.string().min(1, 'Password is required'),
-    remember: z.boolean().optional().default(false),
-  }),
+  z.object({ method: z.literal('email'), email: emailSchema, password, remember: z.boolean().optional().default(false) }),
   z.object({
     method: z.literal('phone'),
     phoneCountry: phoneCountrySchema,
     phoneNumber: phoneNumberSchema,
-    password: z.string().min(1, 'Password is required'),
+    password,
     remember: z.boolean().optional().default(false),
   }),
 ])

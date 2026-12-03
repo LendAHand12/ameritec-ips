@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ArrowDownToLineIcon, ArrowRightIcon, CheckIcon, KeyRoundIcon, ScanFaceIcon, LaptopIcon, LayoutGridIcon, MonitorIcon, ShieldCheckIcon, SmartphoneIcon, UserRoundIcon } from 'lucide-react'
 import { toast } from 'sonner'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import PageHeader from '@/components/PageHeader'
 import { ChangePasswordDialog, EditContactDialog } from '@/components/account/AccountDialogs'
@@ -121,18 +121,18 @@ function ProfileTab({ account, onEdit }) {
 }
 
 const FACE_STATUS = {
-  none: { label: 'Not submitted', tone: 'neutral' },
-  pending: { label: 'Under review', tone: 'warning' },
-  approved: { label: 'Verified', tone: 'success' },
-  rejected: { label: 'Rejected', tone: 'danger' },
+  none: { label: 'Not added', tone: 'neutral' },
+  approved: { label: 'Saved', tone: 'success' },
 }
 
 const PHOTO_EXAMPLES = { front: '/kyc-sample-front.svg', back: '/kyc-sample-back.svg', selfie: SELFIE_SAMPLE_SRC }
 
 function PhotoTile({ side, label, done, locked, version, busy, onPick, placeholderImage }) {
   const inputId = useId()
-  const [failed, setFailed] = useState(false)
-  const showImage = done && !failed
+  const url = identityImageUrl(side, version)
+  // Kept per URL: a new upload (a new version) is tried again even if the last one didn't load
+  const [failedUrl, setFailedUrl] = useState(null)
+  const showImage = done && failedUrl !== url
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
@@ -148,7 +148,7 @@ function PhotoTile({ side, label, done, locked, version, busy, onPick, placehold
         )}
       >
         {showImage ? (
-          <img src={identityImageUrl(side, version)} alt={label} className="size-full bg-card object-contain" onError={() => setFailed(true)} />
+          <img src={url} alt={label} className="size-full bg-card object-contain" onError={() => setFailedUrl(url)} />
         ) : placeholderImage && !done ? (
           // An example of the photo wanted, so people can picture it before uploading
           <>
@@ -190,9 +190,20 @@ function PhotoTile({ side, label, done, locked, version, busy, onPick, placehold
  * The 3 photos an account needs. While any is missing, the missing one can be uploaded and the others replaced;
  * once all 3 are submitted they are locked.
  */
-function IdentityPhotos({ photos, onChanged }) {
+// The review of the 3 photos by our team (server User.js ID_REVIEW)
+const PHOTOS_STATUS = {
+  none: { label: 'Photo missing', tone: 'warning' },
+  pending: { label: 'Under review', tone: 'warning' },
+  approved: { label: 'Approved', tone: 'success' },
+  rejected: { label: 'Not approved', tone: 'danger' },
+}
+
+function IdentityPhotos({ photos: loaded, onChanged }) {
   const [busy, setBusy] = useState(null)
   const [version, setVersion] = useState(() => Date.now())
+  // What the last upload answered, shown at once instead of waiting for the account to reload
+  const [uploaded, setUploaded] = useState(null)
+  const photos = uploaded ?? loaded
   const tiles = [
     ['front', 'Document front'],
     ['back', 'Document back'],
@@ -205,8 +216,9 @@ function IdentityPhotos({ photos, onChanged }) {
     setBusy(side)
     try {
       const { photos: next } = await uploadIdentityPhoto(side, file)
+      setUploaded(next)
       setVersion(Date.now())
-      toast.success(next.complete ? 'All 3 photos submitted — our team will review them' : 'Photo saved')
+      toast.success(next.status === 'pending' ? 'All 3 photos submitted — our team will review them' : 'Photo saved')
       onChanged()
     } catch (err) {
       toast.error(err.details?.photo ?? err.message)
@@ -219,14 +231,24 @@ function IdentityPhotos({ photos, onChanged }) {
     <div className="mt-[18.75px] rounded-xl border p-[18.75px]">
       <p className="flex flex-wrap items-center gap-2 text-title font-bold">
         Identity photos
-        <StatusBadge tone={photos.complete ? 'success' : 'warning'} icon={false} className="h-6">
-          {photos.complete ? 'All 3 submitted' : 'Photo missing'}
+        <StatusBadge tone={PHOTOS_STATUS[photos.status].tone} icon={false} className="h-6">
+          {PHOTOS_STATUS[photos.status].label}
         </StatusBadge>
       </p>
+      {photos.status === 'rejected' && (
+        <p className="mt-2 rounded-lg bg-destructive/10 px-3 py-2.5 text-caption text-destructive">
+          <span className="font-bold">Your photos were not approved{photos.rejectionReason ? ':' : '.'}</span> {photos.rejectionReason}
+        </p>
+      )}
       <p className="pt-1 text-caption text-muted-foreground">
-        {photos.locked
-          ? 'All 3 photos are submitted and locked while they are reviewed. They can’t be changed here — contact support if something is wrong.'
-          : 'Your identity can’t be approved until all 3 photos are submitted. You can add the missing photo and replace the others; once all 3 are in they go to our team for review.'}
+        {
+          {
+            none: 'Upload all 3 photos. Until then you can add the missing ones and replace the others; once all 3 are in, they go to our team for review.',
+            pending: 'All 3 photos are submitted and waiting for our team’s review. They can’t be changed in the meantime.',
+            approved: 'Your photos are approved. They can’t be changed here — contact support if something is wrong.',
+            rejected: 'Upload 3 new photos: the front and back of your document, and a photo of you holding it. Once all 3 are in, they go to review again.',
+          }[photos.status]
+        }
       </p>
       <div className="mt-4 grid gap-5 sm:grid-cols-3 sm:gap-6">
         {tiles.map(([side, label]) => (
@@ -240,10 +262,11 @@ function IdentityPhotos({ photos, onChanged }) {
 
 function IdentityTab({ account, onChanged }) {
   const { identity, profile } = account
-  const kyc = KYC_STATUS[profile.status]
+  // Complete with the 3 identity photos below and your face; nobody needs to review it
+  const kyc = KYC_STATUS[profile.kycStatus]
   return (
     <>
-      <SectionHeader title="Identity Verification" description="The identity documents you submitted when you joined." />
+      <SectionHeader title="Identity Verification" description="KYC is complete once your 3 identity photos are approved by our team and your face is added." />
       <dl className="grid md:grid-cols-2 md:[&>*:nth-child(odd)]:border-r md:[&>*]:border-b [&>*]:border-divider">
         <Cell label="Verification status">
           <StatusBadge tone={kyc.tone} icon={false}>
@@ -252,7 +275,6 @@ function IdentityTab({ account, onChanged }) {
         </Cell>
         <Cell label="Document type">{DOCUMENT_TYPE_LABEL[identity.documentType] ?? '—'}</Cell>
         <Cell label="Submitted">{formatDateTime24(identity.submittedAt)}</Cell>
-        <Cell label="Reviewed">{identity.reviewedAt ? formatDateTime24(identity.reviewedAt) : 'Not reviewed yet'}</Cell>
       </dl>
 
       <IdentityPhotos photos={identity.photos} onChanged={onChanged} />
@@ -264,18 +286,22 @@ function IdentityTab({ account, onChanged }) {
           </span>
           <div className="min-w-0 flex-1">
             <p className="flex flex-wrap items-center gap-2 text-title font-bold">
-              Identity review
+              Your face
               <StatusBadge tone={FACE_STATUS[identity.face.status].tone} icon={false} className="h-6">
                 {FACE_STATUS[identity.face.status].label}
               </StatusBadge>
             </p>
             <p className="pt-1 text-caption text-muted-foreground">
-              {identity.face.status === 'approved' && `Verified${identity.face.reviewedAt ? ` on ${formatDateTime24(identity.face.reviewedAt)}` : ''}.`}
-              {identity.face.status === 'pending' && `Submitted ${formatDateTime24(identity.face.submittedAt)} — our team will review your photos shortly.`}
-              {identity.face.status === 'rejected' && `Not approved${identity.face.rejectionReason ? `: ${identity.face.rejectionReason}` : ''}. Please upload new photos below.`}
-              {identity.face.status === 'none' && 'Upload all 3 photos below. Once our team approves them you can withdraw commission, and the commission your referrer earns from your purchases is released.'}
+              {identity.face.status === 'approved' && `Saved${identity.face.submittedAt ? ` on ${formatDateTime24(identity.face.submittedAt)}` : ''}. You check it when you withdraw commission; no photo of it is kept.`}
+              {identity.face.status === 'none' &&
+                'Half of your KYC, with the 3 photos above. Optional for buying shares, but needed to withdraw commission — and the commission your referrer earns from your purchases is held until your KYC is complete. It takes about a minute with your camera.'}
             </p>
           </div>
+          {identity.face.status === 'none' && (
+            <a href="/app?next=/account" className={buttonVariants({ className: 'font-semibold' })}>
+              Add my face
+            </a>
+          )}
         </div>
       </div>
       <div className="mt-[18.75px] flex items-start gap-3 rounded-lg bg-muted p-4">

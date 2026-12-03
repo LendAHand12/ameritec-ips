@@ -57,9 +57,12 @@ export default function VerifyEmailPage() {
     setError('')
     try {
       const res = await verifyEmail(email, value)
-      // The server has signed the user in: setting the user lets the guest route move on to the dashboard
-      if (res.user) setUser(res.user)
-      else navigate('/application-status', { replace: true, state: res })
+      // Signed in: setting the user lets the guest route move on to the dashboard
+      if (res.user) {
+        toast.success('Your email is verified. Welcome!')
+        return setUser(res.user)
+      }
+      navigate('/application-status', { replace: true, state: res })
     } catch (err) {
       setError(err.message)
       setCode('')

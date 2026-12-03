@@ -13,9 +13,10 @@ export const COLUMN_FORMAT = {
 /** Vietnamese labels for values that are stored as codes. */
 export const VI = {
   yesNo: (v) => (v ? 'Có' : 'Không'),
-  kycStatus: { pending: 'Chờ duyệt', approved: 'Đã duyệt', rejected: 'Từ chối' },
+  // KYC: complete with the 3 identity photos and the face (User.js kycStatusOf)
+  kycStatus: { pending: 'Chưa hoàn tất', approved: 'Đã KYC', rejected: 'Từ chối' },
   accountStatus: { active: 'Hoạt động', locked: 'Đã khóa' },
-  faceStatus: { none: 'Chưa quét', pending: 'Chờ duyệt', approved: 'Đã duyệt', rejected: 'Từ chối' },
+  faceStatus: { none: 'Chưa quét', approved: 'Đã quét' },
   orderStatus: {
     awaiting_payment: 'Chờ thanh toán',
     paying: 'Đang thanh toán',

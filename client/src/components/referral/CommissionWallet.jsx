@@ -21,6 +21,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import ConfirmIdentity, { confirmError, confirmPayload } from '@/components/auth/ConfirmIdentity'
+import FaceCheck from '@/components/auth/FaceCheck'
 import { Panel, PanelHeader } from '@/components/dashboard/Panel'
 import StatusBadge from '@/components/dashboard/StatusBadge'
 import { useAsync } from '@/hooks/useAsync'
@@ -136,10 +137,9 @@ function WalletDialog({ open, current, onClose, onSaved }) {
   )
 }
 
+/** Withdrawing needs only a face check from the last 10 minutes (FaceCheck), no code or password. */
 function WithdrawDialog({ open, wallet, onClose, onDone }) {
-  const twoFactor = !!useAuth().user?.twoFactor?.enabled
   const [amount, setAmount] = useState('')
-  const [code, setCode] = useState('')
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
   const { available, min } = { available: wallet.balance.available, min: wallet.minWithdrawal }
@@ -151,18 +151,15 @@ function WithdrawDialog({ open, wallet, onClose, onDone }) {
     if (!value || value <= 0) next.amount = 'Enter an amount'
     else if (value < min) next.amount = `Minimum withdrawal is ${formatUsdt(min)} USDT`
     else if (value > available) next.amount = 'More than your available balance'
-    next.code = confirmError(twoFactor, code) || undefined
-    if (!next.code) delete next.code
     setErrors(next)
     if (Object.keys(next).length) return
     setSaving(true)
     try {
-      await createWithdrawal(value, confirmPayload(twoFactor, code))
+      await createWithdrawal(value)
       toast.success('Withdrawal requested — we’ll send your USDT soon')
       onDone()
     } catch (err) {
-      setErrors({ amount: err.details?.amount, code: err.details?.code ?? err.details?.password ?? (err.details?.amount ? undefined : err.message) })
-      setCode('')
+      setErrors({ amount: err.details?.amount, face: err.details?.amount ? undefined : err.message })
     } finally {
       setSaving(false)
     }
@@ -209,7 +206,7 @@ function WithdrawDialog({ open, wallet, onClose, onDone }) {
             <p className="pt-1 text-muted-foreground">{wallet.token} · {wallet.network} · no fee</p>
             {wallet.withdrawalMode !== 'auto' && <p className="pt-1 text-muted-foreground">Requests are reviewed and sent by our team manually — you’ll be notified once it’s paid.</p>}
           </div>
-          <ConfirmIdentity twoFactor={twoFactor} value={code} onChange={(v) => { setCode(v); setErrors((x) => ({ ...x, code: undefined })) }} error={errors.code} disabled={saving} />
+          <FaceCheck error={errors.face} disabled={saving} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
               Cancel
@@ -225,7 +222,7 @@ function WithdrawDialog({ open, wallet, onClose, onDone }) {
   )
 }
 
-/** Which referrals are holding commission back (their purchase is fine, but their identity review isn't approved yet). */
+/** Which referrals are holding commission back (their purchase is fine, but their KYC isn't complete yet). */
 function PendingList() {
   const { data } = useAsync(() => listCommissions({ status: 'pending', limit: 5 }), [])
   if (!data) return <Spinner className="mx-auto my-3 size-4 text-muted-foreground" />
@@ -237,7 +234,7 @@ function PendingList() {
             <span className="font-semibold">{c.member}</span>
             <span className="text-muted-foreground">
               {' '}
-              · {c.orderCode} · waiting for their identity review to be approved
+              · {c.orderCode} · waiting for them to complete KYC
             </span>
           </span>
           <span className="font-bold text-warning tabular-nums">+{formatUsdt(c.amount)} USDT</span>
@@ -271,11 +268,11 @@ export default function CommissionWallet({ onChanged }) {
     )
   }
   const { balance } = wallet
-  // Withdrawing needs the user's own approved identity review; everything else (buying, viewing) works without it
+  // Withdrawing needs the user's own KYC (the 3 identity photos and the face); everything else (buying, viewing) works without it
   const faceReady = wallet.canWithdraw !== false
   const canWithdraw = faceReady && !!wallet.address && balance.available >= wallet.minWithdrawal
   const withdrawHint = !faceReady
-    ? 'Your identity review must be approved before you can withdraw'
+    ? 'Complete your KYC (3 identity photos approved by our team, and your face) before you can withdraw'
     : wallet.address && !canWithdraw
       ? `Minimum withdrawal is ${formatUsdt(wallet.minWithdrawal)} USDT`
       : undefined
@@ -306,7 +303,7 @@ export default function CommissionWallet({ onChanged }) {
           tone="warning"
           label="Pending — waiting for verification"
           value={formatUsdt(balance.pending)}
-          note={balance.pending > 0 ? 'Released when your referrals’ identity reviews are approved' : 'Nothing waiting right now'}
+          note={balance.pending > 0 ? 'Released when your referrals complete KYC' : 'Nothing waiting right now'}
         />
         <Stat
           icon={BanknoteIcon}
@@ -321,14 +318,20 @@ export default function CommissionWallet({ onChanged }) {
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/20 bg-primary-soft/60 p-3.5">
           <ScanFaceIcon className="size-[22px] shrink-0 text-primary" />
           <p className="min-w-0 flex-1 text-caption">
-            <span className="font-bold">Withdrawals need an approved identity review.</span>{' '}
-            {wallet.faceStatus === 'pending'
-              ? 'Your identity photos are waiting for review — you can withdraw as soon as it’s approved.'
-              : 'Your commission keeps adding up in the meantime. Scan your face once and, after an admin approves it, you can withdraw.'}
+            <span className="font-bold">Withdrawals need your KYC complete.</span>{' '}
+            {
+              {
+                none: 'Upload your 3 identity photos for our team to review.',
+                pending: 'Your identity photos are under review.',
+                rejected: 'Your identity photos were not approved: upload 3 new ones.',
+                approved: '',
+              }[wallet.photosStatus ?? 'none']
+            }{' '}
+            {wallet.faceStatus !== 'approved' && 'Add your face once, then confirm each withdrawal with a quick face check.'} Your commission keeps adding up in the meantime.
           </p>
-          {wallet.faceStatus !== 'pending' && (
+          {(wallet.photosStatus !== 'pending' || wallet.faceStatus !== 'approved') && (
             <Link to="/account?tab=identity" className={buttonVariants({ size: 'sm' })}>
-              {wallet.faceStatus === 'rejected' ? 'Scan again' : 'Scan my face'}
+              {wallet.photosStatus === 'approved' || wallet.photosStatus === 'pending' ? 'Add my face' : 'Complete KYC'}
             </Link>
           )}
         </div>
@@ -340,7 +343,7 @@ export default function CommissionWallet({ onChanged }) {
             <InfoIcon className="mt-0.5 size-[18px] shrink-0 text-warning" />
             <span className="flex-1 text-caption text-[#75521d]">
               <span className="font-bold">{formatUsdt(balance.pending)} USDT is on hold.</span> Commission becomes withdrawable once the person who bought has
-              their identity review approved. See who it’s waiting for.
+              completed KYC (their identity photos and face). See who it’s waiting for.
             </span>
             <ChevronDownIcon className={cn('mt-0.5 size-4 shrink-0 text-warning transition-transform', showPending && 'rotate-180')} />
           </button>

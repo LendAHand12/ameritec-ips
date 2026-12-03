@@ -5,6 +5,7 @@ import { protect } from '../middlewares/auth.js'
 import { authLimiter, otpLimiter } from '../middlewares/rateLimit.js'
 import { kycUpload } from '../middlewares/upload.js'
 import { validate } from '../middlewares/validate.js'
+import { sealed } from '../face/sealed.js'
 import { passwordSchema } from '../validators/auth.validator.js'
 
 const code = z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code')
@@ -38,12 +39,12 @@ router.use(protect)
 
 router.get('/', account.getAccount)
 router.get('/identity-image/:side', account.getIdentityImage)
-router.post('/identity-photo/:side', authLimiter, kycUpload.single('photo'), account.uploadIdentityPhoto)
-router.patch('/phone', otpLimiter, validate(updatePhoneSchema), account.updatePhone)
-router.post('/password', otpLimiter, validate(changePasswordSchema), account.changePassword)
-router.post('/2fa/setup', otpLimiter, validate(setupTwoFactorSchema), account.setupTwoFactor)
-router.post('/2fa/enable', otpLimiter, validate(enableTwoFactorSchema), account.enableTwoFactor)
-router.post('/2fa/disable', otpLimiter, validate(disableTwoFactorSchema), account.disableTwoFactor)
+router.post('/identity-photo/:side', authLimiter, sealed({ upload: kycUpload.single('photo'), limit: '15mb' }), account.uploadIdentityPhoto)
+router.patch('/phone', otpLimiter, sealed(), validate(updatePhoneSchema), account.updatePhone)
+router.post('/password', otpLimiter, sealed(), validate(changePasswordSchema), account.changePassword)
+router.post('/2fa/setup', otpLimiter, sealed(), validate(setupTwoFactorSchema), account.setupTwoFactor)
+router.post('/2fa/enable', otpLimiter, sealed(), validate(enableTwoFactorSchema), account.enableTwoFactor)
+router.post('/2fa/disable', otpLimiter, sealed(), validate(disableTwoFactorSchema), account.disableTwoFactor)
 router.get('/session', account.getSession)
 router.post('/sessions/revoke-others', authLimiter, account.signOutOtherSessions)
 

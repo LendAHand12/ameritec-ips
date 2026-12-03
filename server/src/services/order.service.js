@@ -18,7 +18,7 @@ export async function nextOrderCode() {
 
 /** Pays the buyer's direct referrer. Idempotent thanks to the unique (order, type) index. */
 async function payReferralCommission(order) {
-  const buyer = await User.findById(order.user).select('referredBy status deletedAt faceVerified')
+  const buyer = await User.findById(order.user).select('referredBy status deletedAt faceVerified identity')
   if (!buyer?.referredBy) return
   const referrer = await User.findById(buyer.referredBy).select('status deletedAt')
   if (!referrer || referrer.deletedAt) return // nobody to pay
@@ -35,8 +35,8 @@ async function payReferralCommission(order) {
       order: order._id,
       fromUser: buyer._id,
       commissionPct: pct,
-      // Held until the buyer's face scan is approved by an admin. The buyer can still buy without one — only the
-      // referrer's commission waits (and the referrer needs their own approved face scan to withdraw it).
+      // Held until the buyer completes KYC (the identity photos approved and the face). The buyer can still buy
+      // without it — only the referrer's commission waits (and the referrer needs their own KYC to withdraw it).
       status: commissionReleasable(buyer) ? COMMISSION_STATUS.AVAILABLE : COMMISSION_STATUS.PENDING,
       needsBuyerFace: !isFaceApproved(buyer),
     })

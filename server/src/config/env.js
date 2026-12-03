@@ -4,6 +4,8 @@ const env = {
   nodeEnv: process.env.NODE_ENV ?? 'development',
   isProd: process.env.NODE_ENV === 'production',
   port: Number(process.env.PORT ?? 5000),
+  // A folder with this server's certificate (server.crt, server.key, callers.crt): mutual TLS. Unset: plain HTTP
+  serverTlsDir: process.env.SERVER_TLS_DIR,
   clientUrl: process.env.CLIENT_URL ?? 'http://localhost:5173',
   appName: process.env.APP_NAME ?? 'Ameritec IPS',
   mongodbUri: process.env.MONGODB_URI,
@@ -39,6 +41,30 @@ const env = {
   unverifiedAccountDays: Number(process.env.UNVERIFIED_ACCOUNT_DAYS ?? 3),
   // Key for encrypting 2FA secrets in the database (any long random string). Falls back to a key derived from JWT_SECRET.
   dataKey: process.env.DATA_ENCRYPTION_KEY,
+  // The face check (face/), as facetec's gateway: keys made on first start, the face engine, limits
+  face: {
+    keyDir: process.env.FACE_KEY_DIR ?? 'storage/keys',
+    // The pki service's certificates for this server: ca.crt, client.crt, client.key
+    tlsDir: process.env.FACE_TLS_DIR ?? 'storage/tls',
+    engineUrl: process.env.FACE_ENGINE_URL?.replace(/\/+$/, ''),
+    // The name the engine's certificate must carry, when FACE_ENGINE_URL reaches it by another one
+    // (npm run dev: https://localhost:9000, the certificate names face-engine)
+    engineTlsName: process.env.FACE_ENGINE_TLS_NAME || undefined,
+    // Only the test stack sets it: the face engine stand-in (facetec-stub) is refused otherwise
+    allowStub: process.env.ALLOW_FACE_STUB === '1',
+    passKey: process.env.FACE_PASS_KEY,
+    matchThreshold: Number(process.env.MATCH_THRESHOLD ?? 0.55),
+    nonceTtlSeconds: Number(process.env.NONCE_TTL_SECONDS ?? 120),
+    maxPayloadBytes: Number(process.env.MAX_PAYLOAD_BYTES ?? 524288),
+    maxInFlight: Number(process.env.MAX_IN_FLIGHT ?? 24),
+    templateTtlDays: Number(process.env.TEMPLATE_TTL_DAYS ?? 90),
+  },
+  // Requests per address per 15 minutes: sign-up and sign-in calls, and the calls that take a code
+  rateLimit: {
+    auth: Number(process.env.AUTH_RATE_LIMIT ?? 30),
+    otp: Number(process.env.OTP_RATE_LIMIT ?? 10),
+    sealed: Number(process.env.SEALED_RATE_LIMIT ?? 300),
+  },
   // Admin alerts (new payments to verify). Leave empty to disable.
   telegram: {
     botToken: process.env.TELEGRAM_BOT_TOKEN,
@@ -77,5 +103,6 @@ if (env.isProd) {
 } else if (process.env.NODE_ENV !== 'development') {
   console.warn('⚠️  NODE_ENV is not "production": cookies are not Secure and the admin IP whitelist is relaxed. Set NODE_ENV=production when deploying.')
 }
+if (!/^[0-9a-f]{64}$/i.test(env.face.passKey ?? '')) throw new Error('FACE_PASS_KEY must be 32 bytes as 64 hex characters')
 
 export default env

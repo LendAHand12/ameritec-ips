@@ -11,18 +11,20 @@ export async function protect(req, res, next) {
   const token = req.cookies?.[SESSION_COOKIE]
   if (!token) throw new ApiError(401, 'Not authenticated', undefined, 'UNAUTHENTICATED')
 
-  const { sub, iat } = verifyToken(token, TOKEN_PURPOSE.SESSION, { code: 'UNAUTHENTICATED', message: 'Session expired' })
+  const { sub, iat, fa } = verifyToken(token, TOKEN_PURPOSE.SESSION, { code: 'UNAUTHENTICATED', message: 'Session expired' })
   const user = await User.findById(sub)
   // A password reset invalidates every session issued before it
   const invalidatedAt = Math.max(user?.passwordChangedAt?.getTime() ?? 0, user?.sessionsRevokedAt?.getTime() ?? 0)
   const passwordChanged = invalidatedAt && iat < Math.floor(invalidatedAt / 1000)
-  // No admin approval needed to sign in: the face scan review only gates commission withdrawals
+  // No admin approval needed to sign in: the face scan only gates commission withdrawals
   if (!user || user.deletedAt || passwordChanged || !user.emailVerified || user.status === USER_STATUS.REJECTED || user.accountStatus === ACCOUNT_STATUS.LOCKED) {
     res.clearCookie(SESSION_COOKIE)
     throw new ApiError(401, 'Not authenticated', undefined, 'UNAUTHENTICATED')
   }
 
   req.user = user
+  // When this session's last face check passed (unix seconds; 0 for none), for sensitive actions
+  req.faceAt = fa ?? 0
   next()
 }
 

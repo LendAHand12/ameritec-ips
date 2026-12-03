@@ -8,6 +8,7 @@ import { ADMIN_SESSION_COOKIE } from '../middlewares/auth.js'
 import { describeAudit } from '../services/audit.service.js'
 import { assertNotLocked, clearFailures, recordFailure } from '../services/loginGuard.service.js'
 import { generateTwoFactorSecret, verifyTwoFactorCode } from '../services/twoFactor.service.js'
+import { readTwoFactorSecret } from '../utils/atRest.js'
 
 // Compared against when the account doesn't exist so response time doesn't reveal it
 const DUMMY_HASH = bcrypt.hashSync('dummy-password', 12)
@@ -62,7 +63,7 @@ export async function loginTwoFactor(req, res) {
   const admin = await Admin.findById(sub).select('+twoFactor.secret +twoFactor.lastUsedStep +loginAttempts')
   if (admin) assertNotLocked(admin)
   if (!admin?.isActive || !admin.twoFactor?.enabled) throw new ApiError(401, 'Login session expired, please sign in again', undefined, 'LOGIN_EXPIRED')
-  const step = verifyTwoFactorCode(admin.twoFactor.secret, req.body.code, admin.twoFactor.lastUsedStep)
+  const step = verifyTwoFactorCode(readTwoFactorSecret(admin.twoFactor.secret, admin._id), req.body.code, admin.twoFactor.lastUsedStep)
   if (step === null) {
     await recordFailure(Admin, admin._id)
     describeAudit(req, { action: 'admin.login_failed', actor: admin, actorEmail: admin.email, description: 'Wrong two-factor code' })
@@ -123,7 +124,7 @@ export async function disableTwoFactor(req, res) {
   const admin = await Admin.findById(req.admin._id).select('+password +twoFactor.secret +twoFactor.lastUsedStep')
   if (!admin.twoFactor?.enabled) throw new ApiError(409, 'Two-factor authentication is already off')
   if (!(await admin.comparePassword(req.body.password))) throw wrongPassword()
-  const step = verifyTwoFactorCode(admin.twoFactor.secret, req.body.code, admin.twoFactor.lastUsedStep)
+  const step = verifyTwoFactorCode(readTwoFactorSecret(admin.twoFactor.secret, admin._id), req.body.code, admin.twoFactor.lastUsedStep)
   if (step === null) throw new ApiError(400, 'Incorrect or already used code', { code: 'Incorrect or already used code' }, 'CODE_INVALID')
   admin.twoFactor = { enabled: false }
   await admin.save()

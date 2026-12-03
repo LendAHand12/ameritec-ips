@@ -22,3 +22,10 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# The face page's files, copied in by `npm run face:assets`
+/public/sdk
+/public/vendor
+/public/crypto
+/public/fonts
+crypto/envelope.mjs

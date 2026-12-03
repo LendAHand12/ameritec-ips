@@ -2,7 +2,7 @@ import fs from 'fs'
 import path from 'path'
 import jwt from 'jsonwebtoken'
 import env from '../config/env.js'
-import User, { FACE_STATUS } from '../models/User.js'
+import User, { FACE_STATUS, ID_REVIEW, idPhotosStatus, kycStatusOf } from '../models/User.js'
 import ApiError from '../utils/ApiError.js'
 import { ensureApplicationId } from '../utils/applicationId.js'
 import { normalizePhone } from '../utils/normalize.js'
@@ -10,18 +10,21 @@ import { SESSION_COOKIE } from '../middlewares/auth.js'
 import { TOKEN_PURPOSE, signToken, verifyToken } from '../utils/tokens.js'
 import { generateTwoFactorSecret, verifyTwoFactorCode } from '../services/twoFactor.service.js'
 import { assertSensitiveAuth, assertTwoFactor } from '../services/withdrawal.service.js'
+import { submitIfComplete } from '../services/identity.service.js'
+import { sendPrivateFile } from '../utils/atRest.js'
 
 const REMEMBER_ME_EXPIRES_IN = '30d'
 
 /**
  * Gives this device a brand-new session cookie. Used after something invalidated older sessions
- * (password change, "sign out everywhere"), so the person doing it isn't thrown out too.
+ * (password change, "sign out everywhere"), so the person doing it isn't thrown out too. Its face check carries over.
  */
 function reissueSession(req, res, user) {
   const old = jwt.decode(req.cookies?.[SESSION_COOKIE] ?? '')
   // A "remember me" login lasts 30 days: keep that promise
   const remember = !!old && old.exp - old.iat >= 29 * 24 * 60 * 60
-  const token = signToken(TOKEN_PURPOSE.SESSION, { sub: user.id }, remember ? REMEMBER_ME_EXPIRES_IN : env.jwt.expiresIn)
+  const face = old?.fa ? { fa: old.fa, fid: old.fid } : {}
+  const token = signToken(TOKEN_PURPOSE.SESSION, { sub: user.id, ...face }, remember ? REMEMBER_ME_EXPIRES_IN : env.jwt.expiresIn)
   const { exp } = jwt.decode(token)
   res.cookie(SESSION_COOKIE, token, {
     httpOnly: true,
@@ -45,6 +48,8 @@ export async function getAccount(req, res) {
       referralCode: user.referralCode,
       createdAt: user.createdAt,
       status: user.status,
+      // Complete with the 3 identity photos and the face (User.js)
+      kycStatus: kycStatusOf(user),
       accountStatus: user.accountStatus,
       emailVerified: !!user.emailVerified,
     },
@@ -53,15 +58,12 @@ export async function getAccount(req, res) {
       submittedAt: user.emailVerifiedAt ?? user.createdAt,
       reviewedAt: user.reviewedAt ?? null,
       faceVerified: !!user.faceVerified,
-      // The 3 photos an account needs before it can be approved: document front, back, and the person holding it
+      // KYC needs both: the 3 photos (document front, back, and the person holding it), approved by an admin, and the face
       photos: identityPhotos(user),
-      // Optional at sign-up: "none" until the person adds one, then pending → approved / rejected by an admin
+      // Added from here; approved once saved with its liveness check passed
       face: {
-        status: user.faceVerified ? FACE_STATUS.APPROVED : (user.face?.status ?? FACE_STATUS.NONE),
-        submittedAt: user.face?.submittedAt ?? null,
-        reviewedAt: user.face?.reviewedAt ?? null,
-        rejectionReason: user.face?.status === FACE_STATUS.REJECTED ? (user.face?.rejectionReason ?? null) : null,
-        hasImage: false,
+        status: user.faceVerified ? FACE_STATUS.APPROVED : FACE_STATUS.NONE,
+        submittedAt: user.faceVerified ? (user.face?.submittedAt ?? null) : null,
       },
     },
     security: {
@@ -73,16 +75,23 @@ export async function getAccount(req, res) {
 
 const PHOTO_FIELDS = { front: 'frontImage', back: 'backImage', selfie: 'supportingImage' }
 
-// Once all 3 photos are in they are locked while they wait for / after admin approval. Only a rejection reopens them.
+// The 3 photos and their admin review (services/identity.service.js): locked while they wait for it
+// or once approved; a rejected set was removed, and 3 new photos go to review again
 const identityPhotos = (user) => {
   const photos = { front: !!user.identity?.frontImage, back: !!user.identity?.backImage, selfie: !!user.identity?.supportingImage }
-  const complete = photos.front && photos.back && photos.selfie
-  return { ...photos, complete, locked: complete && user.face?.status !== FACE_STATUS.REJECTED }
+  const status = idPhotosStatus(user)
+  return {
+    ...photos,
+    complete: photos.front && photos.back && photos.selfie,
+    status,
+    locked: status === ID_REVIEW.PENDING || status === ID_REVIEW.APPROVED,
+    rejectionReason: status === ID_REVIEW.REJECTED ? (user.identity?.rejectionReason ?? null) : null,
+  }
 }
 
 /**
- * Adds the missing photo (usually the one of the person holding the document) or replaces the front / back
- * while the set is still incomplete. A complete set of 3 can't be changed here.
+ * Adds a missing photo, or replaces one while the set is incomplete. The last of the 3 sends the set to
+ * an admin review, and it can't be changed here while it waits or once approved.
  */
 export async function uploadIdentityPhoto(req, res) {
   const field = PHOTO_FIELDS[req.params.side]
@@ -93,14 +102,11 @@ export async function uploadIdentityPhoto(req, res) {
   const user = await User.findById(req.user._id)
   if (identityPhotos(user).locked) {
     await discard()
-    throw new ApiError(409, 'All 3 photos are submitted and can no longer be changed. Contact support if something is wrong.', undefined, 'IDENTITY_PHOTOS_LOCKED')
+    throw new ApiError(409, 'Your 3 photos are submitted and can no longer be changed. Contact support if something is wrong.', undefined, 'IDENTITY_PHOTOS_LOCKED')
   }
   const previous = user.identity?.[field]
   user.identity[field] = req.file.filename
-  // A complete set of photos goes to the admins for review (again, after a rejection)
-  if (identityPhotos(user).complete && user.face?.status !== FACE_STATUS.APPROVED) {
-    user.face = { status: FACE_STATUS.PENDING, submittedAt: new Date() }
-  }
+  submitIfComplete(user)
   await user.save()
   if (previous) await fs.promises.unlink(path.join(path.resolve(env.kyc.dir), path.basename(previous))).catch(() => {})
   res.status(201).json({ photos: identityPhotos(user) })
@@ -111,11 +117,10 @@ export async function getIdentityImage(req, res) {
   const field = PHOTO_FIELDS[req.params.side]
   const filename = field && req.user.identity?.[field]
   if (!filename) throw new ApiError(404, 'Image not found')
-  res.set('Cache-Control', 'private, no-store')
-  res.sendFile(path.basename(filename), { root: path.resolve(env.kyc.dir) })
+  await sendPrivateFile(res, env.kyc.dir, filename)
 }
 
-/** Changes the phone number used for sign-in. Needs a fresh authenticator code. */
+/** Changes the phone number used for sign-in. Needs a fresh authenticator code, or the password without 2FA. */
 export async function updatePhone(req, res) {
   const { phoneCountry, phoneNumber } = req.body
   const phone = normalizePhone(phoneNumber, phoneCountry)
@@ -178,13 +183,13 @@ export async function signOutOtherSessions(req, res) {
 
 // ---- Two-factor authentication (optional: switch it on or off from here) ----
 
+const wrongPassword = () => new ApiError(400, 'Incorrect password', { password: 'Incorrect password' }, 'PASSWORD_INVALID')
+
 /** Step 1: confirm the password, get a QR code + secret. Nothing is saved until the code is verified. */
 export async function setupTwoFactor(req, res) {
   const user = await User.findById(req.user._id).select('+password')
   if (user.twoFactor?.enabled) throw new ApiError(409, 'Two-factor authentication is already on')
-  if (!(await user.comparePassword(req.body.password))) {
-    throw new ApiError(400, 'Incorrect password', { password: 'Incorrect password' }, 'PASSWORD_INVALID')
-  }
+  if (!(await user.comparePassword(req.body.password))) throw wrongPassword()
   const { secret, qrCode } = await generateTwoFactorSecret(user.email)
   const setupToken = signToken(TOKEN_PURPOSE.TWO_FACTOR_SETUP, { sub: user.id, secret }, '15m')
   res.json({ secret, qrCode, setupToken })
@@ -210,9 +215,7 @@ export async function enableTwoFactor(req, res) {
 export async function disableTwoFactor(req, res) {
   const user = await User.findById(req.user._id).select('+password')
   if (!user.twoFactor?.enabled) throw new ApiError(409, 'Two-factor authentication is already off')
-  if (!(await user.comparePassword(req.body.password))) {
-    throw new ApiError(400, 'Incorrect password', { password: 'Incorrect password' }, 'PASSWORD_INVALID')
-  }
+  if (!(await user.comparePassword(req.body.password))) throw wrongPassword()
   await assertTwoFactor(user._id, req.body.code)
   const fresh = await User.findById(user._id)
   fresh.twoFactor = { enabled: false }

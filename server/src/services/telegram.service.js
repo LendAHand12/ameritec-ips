@@ -23,10 +23,15 @@ export async function notifyAdminsTelegram(text) {
 
 const REVIEW_URL = () => `${env.clientUrl}/admin/transactions?status=pending_review`
 
-/** A face scan was submitted and needs an admin to approve it. */
-export function notifyFaceSubmitted(user) {
+/** A face being saved matched the face already saved on another account: it was refused. */
+export function notifyFaceInUse(user, other) {
   return notifyAdminsTelegram(
-    ['🧑 <b>Face scan to review</b>', `User: ${esc(user?.fullName)} (${esc(user?.email)})`, `Review: ${env.clientUrl}/admin/users`].join('\n'),
+    [
+      '⚠️ <b>Same face on two accounts</b>',
+      `Refused for: ${esc(user?.fullName)} (${esc(user?.email)})`,
+      `Already saved on: ${esc(other?.fullName)} (${esc(other?.email)})`,
+      `Review: ${env.clientUrl}/admin/users`,
+    ].join('\n'),
   )
 }
 

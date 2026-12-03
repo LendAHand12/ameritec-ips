@@ -7,7 +7,8 @@ export const listCommissions = (params) => api.get('/referrals/commissions', { p
 export const getWallet = () => api.get('/referrals/wallet')
 // `auth` is { code } (two-factor users) or { password } (everyone else)
 export const saveWallet = (address, auth) => api.put('/referrals/wallet', { address, ...auth })
-export const createWithdrawal = (amount, auth) => api.post('/referrals/withdrawals', { amount, ...auth })
+// Needs a face check from the last 10 minutes on this session (the face page, /app?check=1)
+export const createWithdrawal = (amount) => api.post('/referrals/withdrawals', { amount })
 export const listWithdrawals = (params) => api.get('/referrals/withdrawals', { params })
 export const getCommissionChart = (range) => api.get('/referrals/commissions/chart', { params: { range } })
 

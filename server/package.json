@@ -6,7 +6,9 @@
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
     "seed:admin": "node scripts/seedAdmin.js",
-    "migrate:order-notes": "node scripts/migrateOrderNotes.js"
+    "migrate:order-notes": "node scripts/migrateOrderNotes.js",
+    "seed:user": "node scripts/seedUser.js",
+    "faces:duplicates": "node scripts/findDuplicateFaces.js"
   },
   "keywords": [],
   "author": "",
@@ -34,6 +36,9 @@
   },
   "devDependencies": {
     "nodemon": "^3.1.14"
+  },
+  "engines": {
+    "node": ">=24.7"
   },
   "type": "module"
 }

@@ -120,7 +120,7 @@ export default function LoginPage() {
 
   const finishLogin = (user) => {
     setUser(user)
-    // Keep the query string: the face scan callback carries its result there
+    // Keep the query string of the page the person was sent here from
     const from = location.state?.from
     navigate(from ? `${from.pathname}${from.search ?? ''}` : '/dashboard', { replace: true })
   }

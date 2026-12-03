@@ -14,11 +14,11 @@ export async function sendMail({ to, subject, html, text, attachments }) {
   for (let attempt = 1; ; attempt++) {
     try {
       const info = await transporter.sendMail({ from: env.mail.from, to, subject, html, text, attachments })
-      console.log(`[mail] sent to ${to} (attempt ${attempt}) — ${info.response}`)
+      console.log(`[mail] sent (attempt ${attempt}) — ${info.response}`)
       return info
     } catch (err) {
       const retry = attempt < attempts && isTransient(err)
-      console.error(`[mail] FAILED to ${to} (attempt ${attempt}/${attempts})${retry ? ', retrying' : ''} — ${err.code ?? ''} ${err.responseCode ?? ''} ${err.response ?? err.message}`)
+      console.error(`[mail] FAILED (attempt ${attempt}/${attempts})${retry ? ', retrying' : ''} — ${err.code ?? ''} ${err.responseCode ?? ''} ${err.response ?? err.message}`)
       if (!retry) throw err
       await sleep(1000 * attempt)
     }
@@ -72,6 +72,20 @@ export function sendAccountApprovedEmail(user) {
       <p>Hi ${escapeHtml(user.fullName)},</p>
       <p>Your account has been approved. You can now sign in.</p>
       <p><a href="${env.clientUrl}/login">Sign in</a></p>
+    `),
+  })
+}
+
+export function sendIdentityPhotosRejectedEmail(user, reason) {
+  return sendMail({
+    to: user.email,
+    subject: `Please upload your ${env.appName} identity photos again`,
+    text: `Hi ${user.fullName}, your identity photos were not approved. Reason: ${reason}. Please upload 3 new photos from Account & Security.`,
+    html: layout(`
+      <p>Hi ${escapeHtml(user.fullName)},</p>
+      <p>Your identity photos were not approved.</p>
+      <p><b>Reason:</b> ${escapeHtml(reason)}</p>
+      <p>Please sign in and upload 3 new photos in <b>Account &amp; Security → Identity</b>: the front and back of your document, and a photo of you holding it.</p>
     `),
   })
 }

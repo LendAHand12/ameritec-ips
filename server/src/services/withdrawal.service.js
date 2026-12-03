@@ -1,5 +1,5 @@
 import env from '../config/env.js'
-import User, { ACCOUNT_STATUS, USER_STATUS } from '../models/User.js'
+import User, { ACCOUNT_STATUS, ID_REVIEW, USER_STATUS, idPhotosStatus } from '../models/User.js'
 import Withdrawal from '../models/Withdrawal.js'
 import { getBalanceCents } from '../models/WalletTransaction.js'
 import { getSettings } from '../models/Setting.js'
@@ -8,6 +8,8 @@ import { fromCents } from '../utils/money.js'
 import { verifyTwoFactorCode } from './twoFactor.service.js'
 import { notifyWithdrawalRequested } from './telegram.service.js'
 import { sendWithdrawalRequestedEmail } from './mail.service.js'
+import { isFresh } from '../face/facePass.js'
+import { readTwoFactorSecret } from '../utils/atRest.js'
 
 export const BEP20_ADDRESS = /^0x[0-9a-fA-F]{40}$/
 /** When withdrawals open up again after the payout wallet was last set (null = no waiting). */
@@ -23,7 +25,7 @@ export const minWithdrawalCents = (settings) => Math.round((settings?.withdrawal
 /** Sensitive actions (saving a wallet, withdrawing) need a fresh authenticator code. */
 export async function assertTwoFactor(userId, code) {
   const user = await User.findById(userId).select('+twoFactor.secret +twoFactor.lastUsedStep')
-  const step = user?.twoFactor?.secret ? verifyTwoFactorCode(user.twoFactor.secret, code, user.twoFactor.lastUsedStep) : null
+  const step = user?.twoFactor?.secret ? verifyTwoFactorCode(readTwoFactorSecret(user.twoFactor.secret, user._id), code, user.twoFactor.lastUsedStep) : null
   if (step === null) {
     throw new ApiError(400, 'Incorrect or already used code — wait for the next one', { code: 'Incorrect or already used code' }, 'CODE_INVALID')
   }
@@ -32,7 +34,7 @@ export async function assertTwoFactor(userId, code) {
 }
 
 /**
- * Re-authenticates before a sensitive change (saving a wallet, withdrawing, changing the phone). Users with
+ * Re-authenticates before a sensitive change (saving a wallet, changing the phone or password). Users with
  * two-factor enabled give a fresh authenticator code; everyone else confirms their password.
  */
 export async function assertSensitiveAuth(userId, { code, password } = {}) {
@@ -47,14 +49,26 @@ export async function assertSensitiveAuth(userId, { code, password } = {}) {
   }
 }
 
-/** Creates a withdrawal for `user` (a loaded User). The code must already be verified. */
-export async function requestWithdrawal(user, amountCents) {
+/**
+ * Creates a withdrawal for `user` (a loaded User). Needs KYC complete (the 3 identity photos approved
+ * by an admin, and the face), and a face check from the last 10 minutes on this session (`faceAt`, protect's req.faceAt; the face page, /app?check=1).
+ */
+export async function requestWithdrawal(user, amountCents, { faceAt = 0 } = {}) {
   if (user.status === USER_STATUS.REJECTED || user.accountStatus !== ACCOUNT_STATUS.ACTIVE || user.deletedAt) {
     throw new ApiError(403, 'Your account can’t withdraw right now', undefined, 'WITHDRAW_NOT_ALLOWED')
   }
-  if (!user.faceVerified) {
-    throw new ApiError(403, 'Complete your face scan and wait for it to be approved before withdrawing commission', undefined, 'FACE_SCAN_REQUIRED')
+  const photos = idPhotosStatus(user)
+  if (photos !== ID_REVIEW.APPROVED) {
+    const message =
+      photos === ID_REVIEW.PENDING
+        ? 'Your identity photos are waiting for review. You can withdraw once they are approved.'
+        : photos === ID_REVIEW.REJECTED
+          ? 'Your identity photos were not approved. Upload 3 new photos before withdrawing commission.'
+          : 'Upload your 3 identity photos before withdrawing commission'
+    throw new ApiError(403, message, undefined, 'ID_PHOTOS_REQUIRED')
   }
+  if (!user.faceVerified) throw new ApiError(403, 'Add your face before withdrawing commission', undefined, 'FACE_SCAN_REQUIRED')
+  if (!isFresh(faceAt)) throw new ApiError(403, 'Check your face first', undefined, 'FACE_CHECK_REQUIRED')
   const address = user.withdrawalWallet?.address
   if (!address) throw new ApiError(400, 'Add a withdrawal wallet first', { address: 'No withdrawal wallet saved' }, 'NO_WALLET')
   // A just-changed wallet can't be cashed out at once: whoever hijacked a session gets no instant payout, the owner gets time to notice

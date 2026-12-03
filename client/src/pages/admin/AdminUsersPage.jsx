@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useOutletContext, useSearchParams } from 'react-router-dom'
-import { CheckIcon, MailWarningIcon, ScanFaceIcon, SearchIcon, ShieldCheckIcon, UsersIcon, XCircleIcon } from 'lucide-react'
+import { CheckIcon, IdCardIcon, MailWarningIcon, ScanFaceIcon, SearchIcon, ShieldCheckIcon, UsersIcon, XCircleIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -17,18 +17,16 @@ import { cn } from '@/lib/utils'
 import { exportUsers, listUsers } from '@/services/admin.service'
 
 const PAGE_SIZE = 10
-const FILTER_KEYS = ['q', 'kycStatus', 'emailStatus', 'faceStatus', 'accountStatus', 'registeredWithin', 'submittedWithin']
+const FILTER_KEYS = ['q', 'kycStatus', 'idStatus', 'emailStatus', 'faceStatus', 'accountStatus', 'registeredWithin', 'submittedWithin']
 const FACE_FILTER = [
-  { value: 'pending', label: 'Identity review: to review' },
-  { value: 'none', label: 'Identity review: not added' },
-  { value: 'approved', label: 'Identity review: approved' },
-  { value: 'rejected', label: 'Identity review: rejected' },
+  { value: 'none', label: 'Face scan: not added' },
+  { value: 'approved', label: 'Face scan: saved' },
 ]
 
 const TABS = [
   { value: '', label: 'All Users', stat: 'total' },
-  { value: 'pending', label: 'KYC Pending', stat: 'pending' },
-  { value: 'approved', label: 'Approved', stat: 'approved' },
+  { value: 'pending', label: 'KYC Incomplete', stat: 'pending' },
+  { value: 'approved', label: 'KYC Complete', stat: 'approved' },
   { value: 'rejected', label: 'Rejected', stat: 'rejected' },
   // Registered but never confirmed their email — an admin can activate them by hand
   { value: '', emailStatus: 'unverified', label: 'Email Not Verified', stat: 'unverified' },
@@ -36,8 +34,8 @@ const TABS = [
 
 const KPIS = [
   { label: 'Total Users', stat: 'total', icon: UsersIcon },
-  { label: 'Pending Review', stat: 'pending', icon: ShieldCheckIcon },
-  { label: 'Approved', stat: 'approved', icon: CheckIcon },
+  { label: 'KYC Incomplete', stat: 'pending', icon: ShieldCheckIcon },
+  { label: 'KYC Complete', stat: 'approved', icon: CheckIcon },
   { label: 'Rejected', stat: 'rejected', icon: XCircleIcon },
 ]
 
@@ -143,7 +141,7 @@ export default function AdminUsersPage() {
         <div>
           <h1 className="text-[26px] leading-tight font-bold tracking-[-0.01em] sm:text-heading">Users &amp; KYC</h1>
           <p className="pt-[6.25px] text-title text-muted-foreground">
-            Manage investor accounts and review identity verification applications.
+            Manage investor accounts. KYC is complete once a user has uploaded 3 identity photos and saved their face.
           </p>
         </div>
         <ExportButton onExport={handleExport} loading={exporting} count={selected.size} />
@@ -179,20 +177,20 @@ export default function AdminUsersPage() {
         })}
       </div>
 
-      {stats?.facePending > 0 && (
+      {stats?.photosPending > 0 && (
         <button
           type="button"
-          onClick={() => setParams({ faceStatus: 'pending', kycStatus: '', emailStatus: '' })}
+          onClick={() => setParams({ idStatus: 'pending', kycStatus: '', emailStatus: '' })}
           className="mt-[12.5px] flex w-full flex-wrap items-center gap-3 rounded-lg border border-warning/30 bg-warning-soft px-4 py-3 text-left transition-colors hover:border-warning/60"
         >
           <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-card text-warning">
-            <ScanFaceIcon className="size-5" />
+            <IdCardIcon className="size-5" />
           </span>
           <span className="flex-1 text-title">
             <span className="font-bold">
-              {stats.facePending} identity review{stats.facePending > 1 ? 's' : ''} awaiting review
+              {stats.photosPending} identity photo set{stats.photosPending > 1 ? 's' : ''} awaiting review
             </span>
-            <span className="text-muted-foreground"> · approving one releases the commission it was holding back</span>
+            <span className="text-muted-foreground"> · approving one completes that user’s KYC once their face is saved</span>
           </span>
           <span className="text-title font-semibold text-primary">Review →</span>
         </button>
@@ -312,9 +310,9 @@ export default function AdminUsersPage() {
                     </td>
                     <td className={`${td} text-title text-muted-foreground`}>{formatDateTime24(u.registeredAt)}</td>
                     <td className={td}>
-                      {u.faceStatus === 'pending' && (
+                      {u.idStatus === 'pending' && (
                         <StatusBadge tone="warning" icon={false} className="mb-1.5 block w-fit">
-                          Identity review to review
+                          Photos to review
                         </StatusBadge>
                       )}
                       {u.emailVerified ? (

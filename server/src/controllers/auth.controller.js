@@ -1,7 +1,7 @@
 import jwt from 'jsonwebtoken'
 import bcrypt from 'bcryptjs'
 import env from '../config/env.js'
-import User, { ACCOUNT_STATUS, FACE_STATUS, USER_STATUS } from '../models/User.js'
+import User, { ACCOUNT_STATUS, FACE_STATUS, ID_REVIEW, USER_STATUS } from '../models/User.js'
 import ApiError from '../utils/ApiError.js'
 import { normalizePhone } from '../utils/normalize.js'
 import { applicationSummary, nextApplicationId } from '../utils/applicationId.js'
@@ -12,6 +12,7 @@ import { confirmVerificationCode, issueVerificationCode } from '../services/emai
 import { assertNotLocked, clearFailures, recordFailure } from '../services/loginGuard.service.js'
 import { removeUnverifiedAccounts } from '../services/accountCleanup.service.js'
 import { RESEND_COOLDOWN_SECONDS, issuePasswordResetCode, resetPasswordWithCode } from '../services/passwordReset.service.js'
+import { readTwoFactorSecret } from '../utils/atRest.js'
 
 // Compared against when the account doesn't exist so response time doesn't reveal it
 const DUMMY_HASH = bcrypt.hashSync('dummy-password', 12)
@@ -46,9 +47,11 @@ const REMEMBER_ME_EXPIRES_IN = '30d'
 /**
  * "Remember me" → persistent cookie for 30 days.
  * Otherwise a browser-session cookie (cleared when the browser closes), token still capped by JWT_EXPIRES_IN.
+ * face: the face check this session was opened with ({ at, id } of its face pass).
  */
-function startSession(res, user, { remember = false } = {}) {
-  const token = signToken(TOKEN_PURPOSE.SESSION, { sub: user.id }, remember ? REMEMBER_ME_EXPIRES_IN : env.jwt.expiresIn)
+export function setSessionCookie(res, user, { remember = false, face } = {}) {
+  const claims = { sub: user.id, ...(face && { fa: face.at, fid: face.id }) }
+  const token = signToken(TOKEN_PURPOSE.SESSION, claims, remember ? REMEMBER_ME_EXPIRES_IN : env.jwt.expiresIn)
   const { exp } = jwt.decode(token)
   res.cookie(SESSION_COOKIE, token, {
     httpOnly: true,
@@ -56,8 +59,17 @@ function startSession(res, user, { remember = false } = {}) {
     sameSite: 'lax',
     ...(remember && { maxAge: exp * 1000 - Date.now() }),
   })
+}
+
+function startSession(res, user, options) {
+  setSessionCookie(res, user, options)
   res.json({ user })
 }
+
+const accountQuery = (body) =>
+  body.method === 'email'
+    ? { email: body.email, deletedAt: null }
+    : { phone: normalizePhone(body.phoneNumber, body.phoneCountry) ?? '__invalid__', deletedAt: null }
 
 // ---- Registration ----
 
@@ -129,11 +141,14 @@ export async function register(req, res) {
       frontImage: front.filename,
       backImage: back.filename,
       supportingImage: supporting?.filename,
+      // All 3 are required here, so the set waits for an admin review from the start
+      status: ID_REVIEW.PENDING,
+      submittedAt: new Date(),
     },
     twoFactor: twoFactor ? { enabled: true, secret: twoFactor.secret } : { enabled: false },
-    // The 3 identity photos were just uploaded: an admin reviews them, and approval unlocks commission withdrawals
-    face: { status: FACE_STATUS.PENDING, submittedAt: new Date() },
-    // Accounts work as soon as the email is verified; only the face scan is reviewed by an admin
+    // The face is added later from Account & Security; it is needed only to withdraw commission
+    face: { status: FACE_STATUS.NONE },
+    // Accounts work as soon as the email is verified
     status: USER_STATUS.APPROVED,
     termsAcceptedAt: new Date(),
     applicationId: await nextApplicationId(),
@@ -161,8 +176,8 @@ export async function verifyEmail(req, res) {
   if (user.emailVerified) throw new ApiError(400, 'Email is already verified', undefined, 'ALREADY_VERIFIED')
 
   await confirmVerificationCode(user, code)
-  // Signed in straight away so the face scan can be offered (or skipped) right after registration
   if (user.status === USER_STATUS.REJECTED || user.accountStatus === ACCOUNT_STATUS.LOCKED || user.deletedAt) return res.json(await applicationSummary(user))
+  // Signed in straight away; the face can be added later from Account & Security
   startSession(res, user)
 }
 
@@ -192,16 +207,11 @@ export async function resetPassword(req, res) {
   res.json({ message: 'Password updated' })
 }
 
-// ---- Login ----
+// ---- Login: email or phone and the password, then the authenticator code when 2FA is on ----
 
 export async function login(req, res) {
-  const { method, password, remember } = req.body
-  const query =
-    method === 'email'
-      ? { email: req.body.email }
-      : { phone: normalizePhone(req.body.phoneNumber, req.body.phoneCountry) ?? '__invalid__' }
-
-  const user = await User.findOne(query).select('+password +loginAttempts')
+  const { password, remember } = req.body
+  const user = await User.findOne(accountQuery(req.body)).select('+password +loginAttempts')
   if (user) assertNotLocked(user)
   const passwordOk = user ? await user.comparePassword(password) : await bcrypt.compare(password, DUMMY_HASH).then(() => false)
   if (!user || !passwordOk) {
@@ -242,7 +252,7 @@ export async function loginTwoFactor(req, res) {
     throw new ApiError(401, 'Login session expired, please sign in again', undefined, 'LOGIN_EXPIRED')
   }
 
-  const step = verifyTwoFactorCode(user.twoFactor.secret, code, user.twoFactor.lastUsedStep)
+  const step = verifyTwoFactorCode(readTwoFactorSecret(user.twoFactor.secret, user._id), code, user.twoFactor.lastUsedStep)
   if (step === null) {
     await recordFailure(User, user._id)
     throw new ApiError(400, 'Incorrect code', { code: 'Incorrect code' }, 'CODE_INVALID')

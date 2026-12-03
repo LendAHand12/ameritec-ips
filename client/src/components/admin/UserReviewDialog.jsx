@@ -11,9 +11,9 @@ import AdjustBalanceDialog from '@/components/admin/AdjustBalanceDialog'
 import ManualPurchaseDialog from '@/components/admin/ManualPurchaseDialog'
 import UserNetwork from '@/components/admin/UserNetwork'
 import StatusBadge from '@/components/dashboard/StatusBadge'
-import { ACCOUNT_STATUS, DOCUMENT_TYPE_LABEL, KYC_STATUS } from '@/lib/adminUsers'
+import { ACCOUNT_STATUS, DOCUMENT_TYPE_LABEL, ID_REVIEW, KYC_STATUS } from '@/lib/adminUsers'
 import { formatDateTime, formatShares, formatUsdt, formatDateTime24 } from '@/lib/format'
-import { FACE_REJECTION_TEMPLATES, KYC_REJECTION_TEMPLATES } from '@/lib/rejectionTemplates'
+import { KYC_REJECTION_TEMPLATES } from '@/lib/rejectionTemplates'
 import * as adminService from '@/services/admin.service'
 
 function Row({ label, children }) {
@@ -27,7 +27,7 @@ function Row({ label, children }) {
 
 function DocImage({ userId, side, label }) {
   const url = adminService.identityImageUrl(userId, side)
-  // Hide the tile if the image is missing (e.g. the photo file is missing)
+  // Hide the tile if the image is missing
   const [failedUrl, setFailedUrl] = useState(null)
   if (failedUrl === url) return null
   return (
@@ -52,7 +52,7 @@ export default function UserReviewDialog({ userId, onClose, onChanged }) {
   const [trail, setTrail] = useState([])
   const currentId = trail.at(-1) ?? userId
   const [busy, setBusy] = useState(null)
-  const [mode, setMode] = useState(null) // 'reject' | 'lock' | 'delete' | 'faceReject' while asking for a reason
+  const [mode, setMode] = useState(null) // 'reject' | 'lock' | 'delete' | 'faceDelete' | 'idReject' while asking for a reason
   const [editingReferrer, setEditingReferrer] = useState(false)
   const [buying, setBuying] = useState(false)
   const [adjusting, setAdjusting] = useState(false)
@@ -94,12 +94,15 @@ export default function UserReviewDialog({ userId, onClose, onChanged }) {
     }
   }
 
-  const kyc = user && KYC_STATUS[user.status]
+  // KYC: complete with the 3 identity photos and the face, nobody reviews it (server User.js kycStatusOf)
+  const kyc = user && KYC_STATUS[user.kycStatus]
   const account = user && ACCOUNT_STATUS[user.accountStatus]
   const locked = user?.accountStatus === 'locked'
   const deleted = !!user?.deletedAt
   const canBuy = can('orders:manage') && !deleted && user?.status === 'approved'
   const photosComplete = !!(user?.identity?.frontImage && user?.identity?.backImage && user?.identity?.supportingImage)
+  // The admin review of the 3 photos: none (some missing), pending, approved, rejected (removed, to upload again)
+  const idStatus = user?.identity?.status ?? 'none'
 
   /** Reload the profile (holdings and wallet) after something that changes them. */
   const reloadUser = () =>
@@ -354,60 +357,82 @@ export default function UserReviewDialog({ userId, onClose, onChanged }) {
             )}
 
             <section>
-              <h3 className="mb-2 text-sm font-semibold">
-                Identity document · {DOCUMENT_TYPE_LABEL[user.identity?.documentType] ?? '—'}
-              </h3>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                  Identity document · {DOCUMENT_TYPE_LABEL[user.identity?.documentType] ?? '—'}
+                  <StatusBadge tone={ID_REVIEW[idStatus].tone} icon={false} className="h-6">
+                    {ID_REVIEW[idStatus].label}
+                  </StatusBadge>
+                </h3>
+                {canManage && !deleted && (idStatus === 'pending' || idStatus === 'approved') && (
+                  <div className="flex flex-wrap gap-2">
+                    {idStatus === 'pending' && (
+                      <Button size="sm" disabled={!!busy} onClick={() => run('idApprove', () => adminService.approveIdentity(user._id), 'Identity photos approved')}>
+                        {busy === 'idApprove' && <Spinner />}
+                        Approve photos
+                      </Button>
+                    )}
+                    <Button size="sm" variant="outline" className="text-destructive" disabled={!!busy} onClick={() => setMode('idReject')}>
+                      Reject photos
+                    </Button>
+                  </div>
+                )}
+              </div>
               <div className="grid gap-3 sm:grid-cols-3">
                 {user.identity?.frontImage && <DocImage userId={user._id} side="front" label="Front" />}
                 {user.identity?.backImage && <DocImage userId={user._id} side="back" label="Back" />}
                 {user.identity?.supportingImage && <DocImage userId={user._id} side="supporting" label="Holding the document" />}
               </div>
-              {!photosComplete && (
+              {idStatus === 'rejected' && (
+                <p className="rounded-lg bg-muted px-3 py-2.5 text-caption">
+                  <span className="font-semibold">Rejected</span>
+                  {user.identity?.reviewedAt ? ` on ${formatDateTime24(user.identity.reviewedAt)}` : ''}
+                  {user.identity?.rejectionReason ? `: ${user.identity.rejectionReason}` : ''}. The photos were removed; the user uploads 3 new ones, which come back here for review.
+                </p>
+              )}
+              {idStatus === 'approved' && user.identity?.reviewedAt && (
+                <p className="mt-3 text-caption text-muted-foreground">Approved on {formatDateTime24(user.identity.reviewedAt)}.</p>
+              )}
+              {!photosComplete && idStatus !== 'rejected' && (
                 <p className="mt-3 flex items-start gap-2 rounded-lg bg-warning-soft px-3 py-2.5 text-caption text-[#75521d]">
                   <AlertTriangleIcon className="mt-px size-4 shrink-0 text-warning" />
                   <span>
-                    <span className="font-bold">All 3 photos are needed before this account can be approved</span> — document front, document back, and a photo of the user holding the document. Missing:{' '}
+                    <span className="font-bold">KYC is not complete until all 3 photos are in</span> — document front, document back, and a photo of the user holding the document. Missing:{' '}
                     {[!user.identity?.frontImage && 'front', !user.identity?.backImage && 'back', !user.identity?.supportingImage && 'photo holding the document'].filter(Boolean).join(', ')}. The user has been asked to add it in Account &amp; Security.
                   </span>
                 </p>
               )}
             </section>
 
-            {(user.face?.status ?? 'none') !== 'none' && (
+            {user.faceVerified && (
               <section className="rounded-lg border">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/50 px-3.5 py-2.5">
                   <h3 className="flex items-center gap-2 text-sm font-semibold">
                     <ScanFaceIcon className="size-4" />
-                    Identity review
+                    Face
                   </h3>
-                  <StatusBadge
-                    tone={{ pending: 'warning', approved: 'success', rejected: 'danger' }[user.face.status]}
-                    icon={false}
-                    className="h-6"
-                  >
-                    {{ pending: 'Awaiting review', approved: 'Approved', rejected: 'Rejected' }[user.face.status]}
+                  <StatusBadge tone="success" icon={false} className="h-6">
+                    Saved
                   </StatusBadge>
                 </div>
-                <div className="p-3.5">
-                  <div className="space-y-3 text-sm">
-                    <div className="space-y-1">
-                      <p>
-                        <span className="text-muted-foreground">Photos submitted: </span>
-                        <span className="font-semibold">{user.face.submittedAt ? formatDateTime(user.face.submittedAt) : '—'}</span>
-                      </p>
-                      {user.face.status === 'approved' && <p className="text-muted-foreground">Approved{user.face.reviewedAt ? ` on ${formatDateTime24(user.face.reviewedAt)}` : ''}.</p>}
-                      {user.face.status === 'rejected' && (
-                        <p className="text-muted-foreground">Rejected{user.face.rejectionReason ? `: ${user.face.rejectionReason}` : ''}. The user can upload new photos.</p>
-                      )}
-                    </div>
-                    {canManage && !deleted && user.face.status === 'pending' && (
-                      <div className="flex flex-wrap gap-2">
-                        <Button size="sm" disabled={!!busy || !photosComplete} title={photosComplete ? undefined : 'All 3 identity photos are required first'} onClick={() => run('faceApprove', () => adminService.approveFace(user._id), 'Identity approved')}>
-                          {busy === 'faceApprove' && <Spinner />}
-                          Approve identity
-                        </Button>
-                        <Button size="sm" variant="outline" className="text-destructive" disabled={!!busy} onClick={() => setMode('faceReject')}>
-                          Reject
+                <div className="grid gap-4 p-3.5 sm:grid-cols-[180px_1fr]">
+                  {/* Only a signed, encrypted template is kept: there is no face photo to show */}
+                  <div className="flex aspect-[3/2] items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                    <ScanFaceIcon className="size-8" />
+                  </div>
+                  <div className="space-y-1 text-sm">
+                    <p>
+                      <span className="text-muted-foreground">Face saved: </span>
+                      <span className="font-semibold">{user.face?.submittedAt ? formatDateTime(user.face.submittedAt) : '—'}</span>
+                    </p>
+                    <p className="text-muted-foreground">
+                      Approved automatically with its liveness check. The same face cannot be saved on another account: an attempt is refused and reported on Telegram.
+                    </p>
+                    {canManage && (
+                      <div className="pt-2">
+                        <Button size="sm" variant="outline" className="text-destructive" disabled={!!busy} onClick={() => setMode('faceDelete')}>
+                          <Trash2Icon />
+                          Delete Face ID
                         </Button>
                       </div>
                     )}
@@ -419,11 +444,11 @@ export default function UserReviewDialog({ userId, onClose, onChanged }) {
             {mode && canManage && (
               <div className="space-y-2">
                 <label htmlFor="action-reason" className="text-sm font-semibold">
-                  {mode === 'reject' || mode === 'faceReject' ? 'Rejection reason (shown to the user)' : mode === 'delete' ? 'Deletion reason (internal, optional)' : 'Lock reason (internal, optional)'}
+                  {mode === 'reject' || mode === 'idReject' ? 'Rejection reason (shown to the user)' : mode === 'delete' || mode === 'faceDelete' ? 'Deletion reason (internal, optional)' : 'Lock reason (internal, optional)'}
                 </label>
-                {(mode === 'reject' || mode === 'faceReject') && (
+                {(mode === 'reject' || mode === 'idReject') && (
                   <div className="flex flex-wrap gap-1.5" aria-label="Quick reasons">
-                    {(mode === 'reject' ? KYC_REJECTION_TEMPLATES : FACE_REJECTION_TEMPLATES).map((t) => (
+                    {KYC_REJECTION_TEMPLATES.map((t) => (
                       <button
                         key={t.label}
                         type="button"
@@ -450,11 +475,13 @@ ${t.text}`) : t.text).slice(0, 500))}
                   </Button>
                   <Button
                     className="sm:ml-auto"
-                    disabled={!!busy || ((mode === 'reject' || mode === 'faceReject') && !reason.trim())}
-                    variant={mode === 'delete' ? 'destructive' : 'default'}
+                    disabled={!!busy || ((mode === 'reject' || mode === 'idReject') && !reason.trim())}
+                    variant={mode === 'delete' || mode === 'faceDelete' ? 'destructive' : 'default'}
                     onClick={() =>
-                      mode === 'faceReject'
-                        ? run('faceReject', () => adminService.rejectFace(user._id, reason.trim()), 'Identity rejected')
+                      mode === 'idReject'
+                        ? run('idReject', () => adminService.rejectIdentity(user._id, reason.trim()), 'Identity photos rejected')
+                        : mode === 'faceDelete'
+                        ? run('faceDelete', () => adminService.deleteFace(user._id, reason.trim()), 'Face ID deleted')
                         : mode === 'reject'
                         ? run('reject', () => adminService.rejectUser(user._id, reason.trim()), 'Application rejected')
                         : mode === 'delete'
@@ -463,7 +490,7 @@ ${t.text}`) : t.text).slice(0, 500))}
                     }
                   >
                     {busy && <Spinner />}
-                    {mode === 'reject' || mode === 'faceReject' ? 'Confirm rejection' : mode === 'delete' ? 'Confirm deletion' : 'Confirm lock'}
+                    {mode === 'reject' || mode === 'idReject' ? 'Confirm rejection' : mode === 'delete' ? 'Confirm deletion' : mode === 'faceDelete' ? 'Delete Face ID' : 'Confirm lock'}
                   </Button>
                 </>
               ) : (
@@ -492,9 +519,8 @@ ${t.text}`) : t.text).slice(0, 500))}
                     {user.status !== 'approved' && user.emailVerified && (
                       <Button
                         className="flex-1"
-                        disabled={!!busy || !photosComplete}
-                        title={photosComplete ? undefined : 'All 3 identity photos are required first'}
-                        onClick={() => run('approve', () => adminService.approveUser(user._id), 'Application approved')}
+                        disabled={!!busy}
+                        onClick={() => run('approve', () => adminService.approveUser(user._id), 'Account approved')}
                       >
                         {busy === 'approve' && <Spinner />}
                         Approve

@@ -40,17 +40,19 @@ export async function resetPasswordWithCode(user, code, newPassword) {
   const invalid = () => new ApiError(400, 'Incorrect code', { code: 'Incorrect code' }, 'CODE_INVALID')
   if (!pr?.codeHash) throw invalid()
   if (pr.expiresAt < new Date()) throw new ApiError(400, 'Code has expired, please request a new one', { code: 'Code has expired' }, 'CODE_EXPIRED')
-  // Count the attempt first, atomically: parallel guesses can't all slip under the limit
-  const claimed = await user.constructor.updateOne({ _id: user._id, 'passwordReset.attempts': { $lt: MAX_ATTEMPTS } }, { $inc: { 'passwordReset.attempts': 1 } })
-  if (!claimed.modifiedCount) {
+  // The try is counted before the comparison, in one update: parallel guesses cannot share a count
+  const counted = await user.constructor.findOneAndUpdate(
+    { _id: user._id, 'passwordReset.codeHash': pr.codeHash, 'passwordReset.attempts': { $not: { $gte: MAX_ATTEMPTS } } },
+    { $inc: { 'passwordReset.attempts': 1 } },
+    { projection: { _id: 1 } },
+  )
+  if (!counted) {
     throw new ApiError(400, 'Too many incorrect attempts, please request a new code', { code: 'Too many attempts' }, 'CODE_LOCKED')
   }
 
   const expected = Buffer.from(pr.codeHash, 'hex')
   const actual = Buffer.from(hashCode(user._id, code), 'hex')
-  if (!crypto.timingSafeEqual(expected, actual)) {
-    throw invalid()
-  }
+  if (!crypto.timingSafeEqual(expected, actual)) throw invalid()
 
   user.password = newPassword
   user.passwordChangedAt = new Date() // signs out every session issued before now
