@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ExternalLinkIcon, FileUpIcon, PencilIcon, Undo2Icon } from 'lucide-react'
+import { ExternalLinkIcon, FileUpIcon, PencilIcon, Trash2Icon, Undo2Icon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -68,6 +68,21 @@ export default function OrderReviewDialog({ orderId, onClose, onChanged }) {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (file) run('upload', () => adminService.uploadCertificate(order.id, file), 'Certificate uploaded')
+  }
+
+  const onDelete = async () => {
+    if (!window.confirm(`Delete order ${order.orderCode}? This cannot be undone.`)) return
+    setBusy('delete')
+    try {
+      await adminService.deleteOrder(order.id)
+      toast.success('Order deleted')
+      onChanged?.()
+      onClose()
+    } catch (err) {
+      window.alert(err.message)
+    } finally {
+      setBusy(null)
+    }
   }
 
   const status = order && ORDER_STATUS[order.status]
@@ -274,6 +289,15 @@ export default function OrderReviewDialog({ orderId, onClose, onChanged }) {
                     </Button>
                   </>
                 )}
+              </div>
+            )}
+
+            {canManage && order.manual?.kind === 'convert' && !rejecting && (
+              <div className={open ? '' : 'border-t pt-4'}>
+                <Button variant="outline" className="text-destructive" disabled={!!busy} onClick={onDelete}>
+                  {busy === 'delete' ? <Spinner /> : <Trash2Icon />}
+                  Delete order
+                </Button>
               </div>
             )}
           </>

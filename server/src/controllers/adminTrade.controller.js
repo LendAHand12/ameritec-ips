@@ -14,6 +14,7 @@ import { toOrderDto } from './trade.controller.js'
 import { describeAudit, diff, investorOf, summarizeChanges } from '../services/audit.service.js'
 import User from '../models/User.js'
 import Admin from '../models/Admin.js'
+import WalletTransaction from '../models/WalletTransaction.js'
 import { verifyTwoFactorCode } from '../services/twoFactor.service.js'
 
 const orderRecord = (o) => ({ type: 'order', id: String(o._id ?? o.id), ref: o.orderCode })
@@ -226,6 +227,21 @@ export async function updateOrderNote(req, res) {
   order.internalNote = req.body.note
   await order.save()
   res.json({ data: toAdminOrderDto(order) })
+}
+
+/** Deletes a share-conversion order (the only kind that can be deleted), unless a referral commission was paid for it. */
+export async function deleteOrder(req, res) {
+  describeAudit(req, { record: { type: 'order', id: req.params.id } })
+  const order = await findOrderOrThrow(req.params.id)
+  describeAudit(req, { investor: investorOf(order.user), record: orderRecord(order), description: `Deleted conversion order ${order.orderCode} (${order.status}): ${fromCents(order.amountCents)} USDT, ${order.shares} Class ${order.shareType} shares` })
+  if (order.manual?.kind !== 'convert') throw new ApiError(409, 'Only share conversion orders can be deleted')
+  if (await WalletTransaction.exists({ order: order._id })) {
+    throw new ApiError(409, 'A referral commission was paid for this order, so it cannot be deleted')
+  }
+
+  await Order.deleteOne({ _id: order._id })
+  if (order.certificate?.filename) removeFile(env.certificates.dir, order.certificate.filename)
+  res.json({ data: { id: String(order._id) } })
 }
 
 export async function getCertificate(req, res) {

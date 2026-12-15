@@ -128,7 +128,8 @@ router.patch('/orders/:id/approve', requirePermission('orders:manage'), act('ord
 router.patch('/orders/:id/reject', requirePermission('orders:manage'), act('order.reject'), sealed(), validate(rejectOrderSchema), adminTrade.rejectOrder)
 router.post('/orders/:id/certificate', requirePermission('orders:manage'), act('order.certificate_upload'), sealed({ upload: certificateUpload.single('certificate'), limit: '15mb' }), adminTrade.uploadCertificate)
 router.delete('/orders/:id/certificate', requirePermission('orders:manage'), act('order.certificate_revoke'), adminTrade.revokeCertificate)
-router.get('/orders/:id/certificate', requirePermission('orders:view'), adminTrade.getCertificate)
+router.delete('/orders/:id', requirePermission('orders:manage'), act('order.delete'), adminTrade.deleteOrder)
+router.get('/orders/:id/certificate',requirePermission('orders:view'), adminTrade.getCertificate)
 router.patch('/orders/:id/note', requirePermission('orders:manage'), act('order.note_update'), validate(orderNoteSchema), adminTrade.updateOrderNote)
 
 // Operational parameters (share prices, commission, payment methods)

@@ -43,6 +43,7 @@ export const AUDIT_ACTIONS = {
   'order.manual': { category: 'transactions', label: 'Created Order Manually' },
   'order.certificate_upload': { category: 'transactions', label: 'Uploaded Certificate' },
   'order.certificate_revoke': { category: 'transactions', label: 'Revoked Certificate' },
+  'order.delete': { category: 'transactions', label: 'Deleted Order' },
   'order.note_update': { category: 'transactions', label: 'Edited Internal Note' },
   'settings.update': { category: 'parameters', label: 'Updated Parameters' },
   'settings.zelle_qr': { category: 'parameters', label: 'Updated Zelle QR Code' },
