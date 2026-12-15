@@ -8,7 +8,7 @@ const transporter = nodemailer.createTransport({
   auth: { user: env.smtp.user, pass: env.smtp.pass },
   // Fail fast instead of hanging a request (e.g. registration) for minutes on a bad connection
   connectionTimeout: 10_000,
-  greetingTimeout: 10_000,
+  greetingTimeout: 30_000,
   socketTimeout: 20_000,
 })
 
