@@ -5,10 +5,11 @@ import ApiError from '../utils/ApiError.js'
 import { sendPrivateFile } from '../utils/atRest.js'
 import { ensureApplicationId } from '../utils/applicationId.js'
 import { maskPhone } from '../utils/mask.js'
+import { normalizePhone } from '../utils/normalize.js'
 import { VI, dateRange, sendExcel, stamp } from '../utils/excel.js'
 import { sendAccountApprovedEmail, sendAccountRejectedEmail, sendIdentityPhotosRejectedEmail } from '../services/mail.service.js'
 import { removePhotos } from '../services/identity.service.js'
-import { describeAudit, investorOf } from '../services/audit.service.js'
+import { describeAudit, diff, investorOf, summarizeChanges } from '../services/audit.service.js'
 import { releasePendingCommissions } from '../services/commission.service.js'
 import { forgetFace } from '../face/routes.js'
 import WalletTransaction, { getWalletSummary } from '../models/WalletTransaction.js'
@@ -63,7 +64,7 @@ const toListItem = (u) => ({
   email: u.email,
   phone: maskPhone(u.phone),
   referralCode: u.referralCode,
-  referredBy: u.referredBy ? { fullName: u.referredBy.fullName, referralCode: u.referredBy.referralCode } : null,
+  referredBy: u.referredBy ? { id: u.referredBy.id, fullName: u.referredBy.fullName, referralCode: u.referredBy.referralCode } : null,
   registeredAt: u.createdAt,
   emailVerified: !!u.emailVerified,
   faceStatus: u.faceVerified ? FACE_STATUS.APPROVED : FACE_STATUS.NONE,
@@ -315,6 +316,50 @@ export async function changeReferrer(req, res) {
     record: userRecord(user),
     description: `Referrer changed: ${referrerLabel(previous)} → ${referrerLabel(next)}`,
     changes: [{ field: 'Referred by', from: referrerLabel(previous), to: referrerLabel(next) }],
+  })
+  await user.populate('referredBy', 'fullName email referralCode')
+  res.json({ data: user })
+}
+
+/** Edits a user's name, email and / or phone. Only what actually changes is saved and written to the audit log. */
+export async function updateUser(req, res) {
+  describeAudit(req, { record: { type: 'user', id: req.params.id } })
+  const user = await findUserOrThrow(req.params.id)
+  const { fullName, email, phoneCountry, phoneNumber } = req.body
+
+  const next = {}
+  if (fullName !== undefined) next.fullName = fullName
+  if (email !== undefined) next.email = email
+  if (phoneNumber !== undefined) {
+    const phone = normalizePhone(phoneNumber, phoneCountry)
+    if (!phone) throw new ApiError(400, 'Invalid phone number', { phoneNumber: 'Invalid phone number' })
+    next.phone = phone
+    next.phoneCountry = phoneCountry
+  }
+
+  const before = { fullName: user.fullName, email: user.email, phone: user.phone, phoneCountry: user.phoneCountry }
+  const changes = diff(before, next, { fullName: 'Full name', email: 'Email', phone: 'Phone', phoneCountry: 'Phone country' })
+  describeAudit(req, { investor: investorOf(user), record: userRecord(user) })
+  if (!changes.length) throw new ApiError(400, 'Nothing was changed')
+
+  // Email and phone are unique across every account (the indexes), so a taken one is refused up front
+  const [emailTaken, phoneTaken] = await Promise.all([
+    next.email && next.email !== user.email ? User.exists({ email: next.email, _id: { $ne: user._id } }) : null,
+    next.phone && next.phone !== user.phone ? User.exists({ phone: next.phone, _id: { $ne: user._id } }) : null,
+  ])
+  const details = {}
+  if (emailTaken) details.email = 'Email is already used by another account'
+  if (phoneTaken) details.phoneNumber = 'Phone number is already used by another account'
+  if (Object.keys(details).length) throw new ApiError(409, Object.values(details)[0], details)
+
+  user.set(next)
+  await user.save()
+
+  describeAudit(req, {
+    investor: investorOf(user),
+    record: userRecord(user),
+    description: `Profile of ${before.fullName} edited: ${summarizeChanges(changes, 5)}`,
+    changes,
   })
   await user.populate('referredBy', 'fullName email referralCode')
   res.json({ data: user })

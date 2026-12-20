@@ -37,6 +37,7 @@ export const AUDIT_ACTIONS = {
   'user.identity_reject': { category: 'users', label: 'Rejected Identity Photos' },
   'user.face_reject': { category: 'users', label: 'Rejected Face Scan' },
   'user.change_referrer': { category: 'users', label: 'Changed Referrer' },
+  'user.update': { category: 'users', label: 'Edited User Profile' },
   'user.delete': { category: 'users', label: 'Deleted User' },
   'order.approve': { category: 'transactions', label: 'Approved Payment' },
   'order.reject': { category: 'transactions', label: 'Rejected Payment' },

@@ -28,6 +28,7 @@ import { formatDateTime24, formatUsdt, formatShares } from '@/lib/format'
 import { ORDER_STATUS } from '@/lib/orders'
 import { ADMIN_TICKET_STATUS, CATEGORY_LABEL, DESCRIPTION_MAX, TICKET_PRIORITY, mergeImageFiles } from '@/lib/support'
 import { cn } from '@/lib/utils'
+import UserLink from '@/components/admin/UserLink'
 import {
   addSupportNote,
   adminSupportAttachmentUrl,
@@ -496,7 +497,7 @@ export default function AdminSupportTicketPage() {
               <div className="flex items-center gap-2.5">
                 <Avatar name={ticket.investor.fullName} />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-bold">{ticket.investor.fullName}</p>
+                  <p className="truncate text-sm font-bold"><UserLink user={ticket.investor} /></p>
                   <p className="text-caption text-muted-foreground">{ticket.investor.referralCode}</p>
                 </div>
                 <Link

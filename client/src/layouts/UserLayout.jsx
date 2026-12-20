@@ -19,10 +19,11 @@ import { LEGAL_LINKS } from '@/lib/legal'
 import { cn } from '@/lib/utils'
 import { listNotifications, markNotificationsRead } from '@/services/notification.service'
 import { getTradeConfig } from '@/services/trade.service'
+import { TRADE_ENABLED } from '@/lib/features'
 
 const USER_NAV = [
   { to: '/dashboard', label: 'Dashboard' },
-  { to: '/trade', label: 'Trade' },
+  ...(TRADE_ENABLED ? [{ to: '/trade', label: 'Trade' }] : []),
   { to: '/referrals', label: 'Referral & Commission' },
   { to: '/guide', label: 'Guide' },
   { to: '/support', label: 'Support' },

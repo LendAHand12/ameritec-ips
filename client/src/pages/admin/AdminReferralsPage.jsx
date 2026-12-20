@@ -23,6 +23,7 @@ import { formatInt, formatPercent, formatShortDate, formatUsdt, formatShares, fo
 import { cn } from '@/lib/utils'
 import { bscscanTxUrl } from '@/lib/orders'
 import { exportAdminCommissions, getReferralSummary, listReferralCommissions, listReferrers, listWithdrawals, markWithdrawalPaid, rejectWithdrawal } from '@/services/admin.service'
+import UserLink from '@/components/admin/UserLink'
 
 const PAGE_SIZE = 10
 const RANGES = [
@@ -186,17 +187,13 @@ function Kpi({ label, value, unit, note, icon, tone = 'brand' }) {
   )
 }
 
-function PersonCell({ person, onOpen, canOpen }) {
+function PersonCell({ person }) {
   if (!person) return <span className="text-subtle">Deleted user</span>
   return (
     <div>
-      {canOpen ? (
-        <button type="button" onClick={() => onOpen(person.id)} className="text-left text-title font-semibold hover:text-primary hover:underline">
-          {person.fullName}
-        </button>
-      ) : (
-        <p className="text-title font-semibold">{person.fullName}</p>
-      )}
+      <p className="text-title font-semibold">
+        <UserLink user={person} />
+      </p>
       <p className="text-caption text-muted-foreground">{person.referralCode}</p>
     </div>
   )
@@ -455,10 +452,10 @@ export default function AdminReferralsPage() {
                     <tr key={c.id} className="transition-colors hover:bg-muted/40">
                       <td className={`${td} pl-5 text-title text-muted-foreground`}>{formatDateTime24(c.date)}</td>
                       <td className={td}>
-                        <PersonCell person={c.earner} onOpen={setReviewId} canOpen={canOpenUser} />
+                        <PersonCell person={c.earner} />
                       </td>
                       <td className={td}>
-                        <PersonCell person={c.buyer} onOpen={setReviewId} canOpen={canOpenUser} />
+                        <PersonCell person={c.buyer} />
                       </td>
                       <td className={`${td} text-title font-semibold`}>{c.orderCode}</td>
                       <td className={td}>
@@ -505,7 +502,7 @@ export default function AdminReferralsPage() {
                   return (
                     <tr key={r.id} className="transition-colors hover:bg-muted/40">
                       <td className={`${td} pl-5`}>
-                        <p className="text-title font-semibold">{r.fullName}</p>
+                        <p className="text-title font-semibold"><UserLink user={r} /></p>
                         <p className="text-caption text-muted-foreground">{r.referralCode}</p>
                       </td>
                       <td className={td}>
@@ -562,7 +559,7 @@ export default function AdminReferralsPage() {
                         <p className="text-caption text-muted-foreground">{formatDateTime24(w.date)}</p>
                       </td>
                       <td className={td}>
-                        <PersonCell person={w.user} onOpen={setReviewId} canOpen={canOpenUser} />
+                        <PersonCell person={w.user} />
                       </td>
                       <td className={`${td} text-title font-bold tabular-nums`}>{formatUsdt(w.amount)} USDT</td>
                       <td className={td}>

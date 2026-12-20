@@ -36,6 +36,7 @@ import AdminSupportPage from '@/pages/admin/AdminSupportPage'
 import AdminNotificationsPage from '@/pages/admin/AdminNotificationsPage'
 import AdminSupportTicketPage from '@/pages/admin/AdminSupportTicketPage'
 import AdminAuditLogsPage from '@/pages/admin/AdminAuditLogsPage'
+import { TRADE_ENABLED } from '@/lib/features'
 
 const router = createBrowserRouter([
   {
@@ -67,9 +68,14 @@ const router = createBrowserRouter([
             element: <UserLayout />,
             children: [
               { path: 'dashboard', element: <DashboardPage /> },
-              { path: 'trade', element: <TradePage /> },
-              { path: 'trade/orders', element: <OrdersPage /> },
-              { path: 'trade/orders/:id', element: <OrderPaymentPage /> },
+              // Not open yet: the Trade URLs go back to the dashboard
+              ...(TRADE_ENABLED
+                ? [
+                    { path: 'trade', element: <TradePage /> },
+                    { path: 'trade/orders', element: <OrdersPage /> },
+                    { path: 'trade/orders/:id', element: <OrderPaymentPage /> },
+                  ]
+                : [{ path: 'trade/*', element: <Navigate to="/dashboard" replace /> }]),
               { path: 'referrals', element: <ReferralsPage /> },
               { path: 'guide', element: <GuidePage /> },
               { path: 'support', element: <SupportPage /> },
@@ -99,7 +105,7 @@ const router = createBrowserRouter([
                   },
                   {
                     element: <AdminPermissionRoute permission="users:view" />,
-                    children: [{ path: 'users', element: <AdminUsersPage />, handle: { title: 'Users & KYC' } }],
+                    children: [{ path: 'users/:id?', element: <AdminUsersPage />, handle: { title: 'Users & KYC' } }],
                   },
                   {
                     element: <AdminPermissionRoute permission="orders:view" />,

@@ -46,6 +46,7 @@ import {
   listReferrersQuerySchema,
   referralSummaryQuerySchema,
   deleteUserSchema,
+  updateUserSchema,
   deleteFaceSchema,
   rejectIdentitySchema,
   lockUserSchema,
@@ -115,6 +116,7 @@ router.delete('/users/:id/face', requirePermission('users:manage'), act('user.fa
 router.post('/users/:id/manual-order', requirePermission('orders:manage'), act('order.manual'), sealed(), validate(manualOrderSchema), adminUsers.createManualOrder)
 router.patch('/users/:id/verify-email', requirePermission('users:manage'), act('user.verify_email'), admin.verifyUserEmail)
 router.patch('/users/:id/referrer', requirePermission('users:manage'), act('user.change_referrer'), validate(changeReferrerSchema), admin.changeReferrer)
+router.patch('/users/:id', requirePermission('users:manage'), act('user.update'), validate(updateUserSchema), admin.updateUser)
 router.delete('/users/:id', requirePermission('users:manage'), act('user.delete'), validate(deleteUserSchema), admin.deleteUser)
 
 export default router

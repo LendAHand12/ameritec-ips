@@ -10,6 +10,7 @@ import StatusBadge from '@/components/dashboard/StatusBadge'
 import { formatUsdt, formatShares, formatDateTime24 } from '@/lib/format'
 import { ORDER_STATUS, PAYMENT_METHOD_LABEL, bscscanTxUrl } from '@/lib/orders'
 import * as adminService from '@/services/admin.service'
+import UserLink from '@/components/admin/UserLink'
 
 const OPEN = ['awaiting_payment', 'paying', 'verifying', 'pending_review']
 
@@ -109,7 +110,7 @@ export default function OrderReviewDialog({ orderId, onClose, onChanged }) {
 
             <div className="grid gap-x-8 sm:grid-cols-2">
               <dl>
-                <Row label="Investor">{order.user?.fullName}</Row>
+                <Row label="Investor"><UserLink user={order.user} /></Row>
                 <Row label="Email">{order.user?.email}</Row>
                 <Row label="Phone">{order.user?.phone}</Row>
                 <Row label="Ref code">{order.user?.referralCode}</Row>

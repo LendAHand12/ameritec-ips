@@ -1,6 +1,7 @@
 import { z } from 'zod'
+import { getCountries } from 'libphonenumber-js/max'
 import { emailSchema } from './auth.validator.js'
-import { normalizeReferralCode } from '../utils/normalize.js'
+import { normalizeFullName, normalizeReferralCode } from '../utils/normalize.js'
 import { ACCOUNT_STATUS, USER_STATUS } from '../models/User.js'
 
 const withinDays = z.coerce.number().int().min(1).max(3650).optional()
@@ -119,3 +120,23 @@ export const adminLoginSchema = z.object({
   email: emailSchema,
   password: z.string().min(1, 'Password is required'),
 })
+
+/** Admin edit of a user's profile: any subset of name, email and phone (the phone's country and number go together). */
+export const updateUserSchema = z
+  .object({
+    fullName: z
+      .string()
+      .transform(normalizeFullName)
+      .pipe(z.string().min(2, 'Full name is too short').max(100, 'Full name is too long'))
+      .optional(),
+    email: emailSchema.optional(),
+    phoneCountry: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .refine((c) => getCountries().includes(c), 'Invalid country code')
+      .optional(),
+    phoneNumber: z.string().trim().min(1, 'Phone number is required').max(30).optional(),
+  })
+  .refine((d) => !d.phoneNumber === !d.phoneCountry, { path: ['phoneNumber'], message: 'Phone country and number go together' })
+  .refine((d) => Object.keys(d).length > 0, { message: 'Nothing to update' })

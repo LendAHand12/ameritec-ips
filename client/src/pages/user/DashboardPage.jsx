@@ -10,6 +10,7 @@ import PerformanceChart from '@/components/dashboard/PerformanceChart'
 import PreIpoInfoBar from '@/components/dashboard/PreIpoInfoBar'
 import { ShareRing } from '@/components/dashboard/ShareMarker'
 import OrdersTable from '@/components/trade/OrdersTable'
+import { TRADE_ENABLED } from '@/lib/features'
 import { useAsync } from '@/hooks/useAsync'
 import { useAuth } from '@/hooks/useAuth'
 import { formatPercent, formatUsdt, formatShares } from '@/lib/format'
@@ -31,10 +32,12 @@ export default function DashboardPage() {
         title={`Welcome back, ${user.fullName}`}
         description="Here’s an overview of your Pre-IPO portfolio."
         action={
+          TRADE_ENABLED && (
           <Link to="/trade" className={buttonVariants({ className: 'h-[50px] gap-3 px-[21.25px] text-title font-bold' })}>
             Buy Shares
             <ArrowRightIcon className="size-[22.5px]" />
           </Link>
+          )
         }
       />
 
@@ -91,6 +94,7 @@ export default function DashboardPage() {
             <AccountStatusCard user={user} />
           </div>
 
+          {TRADE_ENABLED && (
           <Panel className="px-0 pb-[7.5px]">
             <PanelHeader
               className="px-[25px]"
@@ -107,6 +111,7 @@ export default function DashboardPage() {
               <OrdersTable orders={data.recentOrders} emptyText="No purchases yet — buy your first shares on the Trade page." />
             </div>
           </Panel>
+          )}
         </div>
       )}
     </>

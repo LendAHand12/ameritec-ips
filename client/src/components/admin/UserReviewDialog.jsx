@@ -9,6 +9,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { useAdminAuth } from '@/hooks/useAdminAuth'
 import AdjustBalanceDialog from '@/components/admin/AdjustBalanceDialog'
 import ManualPurchaseDialog from '@/components/admin/ManualPurchaseDialog'
+import PhoneInput from '@/components/auth/PhoneInput'
+import { COUNTRIES, COUNTRY_BY_ISO } from '@/lib/countries'
 import UserNetwork from '@/components/admin/UserNetwork'
 import StatusBadge from '@/components/dashboard/StatusBadge'
 import { ACCOUNT_STATUS, DOCUMENT_TYPE_LABEL, ID_REVIEW, KYC_STATUS } from '@/lib/adminUsers'
@@ -43,8 +45,18 @@ function DocImage({ userId, side, label }) {
   )
 }
 
-/** Review a user's KYC application: approve / reject, lock / unlock. */
-export default function UserReviewDialog({ userId, onClose, onChanged }) {
+/** Splits a stored E.164 phone into the country and the national number the form edits. */
+function splitPhone(user) {
+  const digits = (user.phone ?? '').replace(/^\+/, '')
+  const country =
+    COUNTRY_BY_ISO[user.phoneCountry] ?? [...COUNTRIES].sort((a, b) => b.dialCode.length - a.dialCode.length).find((c) => digits.startsWith(c.dialCode))
+  const national = country && digits.startsWith(country.dialCode) ? digits.slice(country.dialCode.length) : digits
+  return { phoneCountry: country?.iso ?? 'US', phoneNumber: national }
+}
+const profileFormOf = (u) => ({ fullName: u.fullName, email: u.email, ...splitPhone(u) })
+
+/** Review a user's KYC application: approve / reject, lock / unlock, and edit their name, email and phone in place. */
+export default function UserReviewDialog({ userId, onClose, onChanged, startEditing = false }) {
   const { can } = useAdminAuth()
   const canManage = can('users:manage')
   const [user, setUser] = useState(null)
@@ -56,6 +68,8 @@ export default function UserReviewDialog({ userId, onClose, onChanged }) {
   const [editingReferrer, setEditingReferrer] = useState(false)
   const [buying, setBuying] = useState(false)
   const [adjusting, setAdjusting] = useState(false)
+  const [profileForm, setProfileForm] = useState(null) // set while the name / email / phone are being edited
+  const [profileErrors, setProfileErrors] = useState({})
   const [confirmingVerify, setConfirmingVerify] = useState(false)
   const [referrerCode, setReferrerCode] = useState('')
   const [reason, setReason] = useState('')
@@ -69,14 +83,19 @@ export default function UserReviewDialog({ userId, onClose, onChanged }) {
     setReason('')
     setEditingReferrer(false)
     setConfirmingVerify(false)
+    setProfileForm(null)
     adminService
       .getUser(currentId)
-      .then(({ data }) => setUser(data))
+      .then(({ data }) => {
+        setUser(data)
+        // Opened from the list's Edit button
+        if (startEditing && currentId === userId && !data.deletedAt) setProfileForm(profileFormOf(data))
+      })
       .catch((err) => {
         toast.error(err.message)
         onClose()
       })
-  }, [currentId, onClose])
+  }, [currentId, onClose]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const run = async (key, action, successMessage) => {
     setBusy(key)
@@ -108,6 +127,45 @@ export default function UserReviewDialog({ userId, onClose, onChanged }) {
   const reloadUser = () =>
     adminService.getUser(currentId).then(({ data }) => setUser(data)).catch(() => {})
 
+  const setField = (key, value) => {
+    setProfileForm((f) => ({ ...f, [key]: value }))
+    setProfileErrors((e) => ({ ...e, [key]: undefined }))
+  }
+  const original = user && profileFormOf(user)
+  const profileDirty = !!profileForm && Object.keys(profileForm).some((k) => String(profileForm[k]).trim() !== String(original[k]).trim())
+
+  const saveProfile = async () => {
+    const f = profileForm
+    const errs = {}
+    if (f.fullName.trim().length < 2) errs.fullName = 'Full name is too short'
+    if (!/^\S+@\S+\.\S+$/.test(f.email.trim())) errs.email = 'Invalid email address'
+    if (!f.phoneNumber.trim()) errs.phoneNumber = 'Phone number is required'
+    setProfileErrors(errs)
+    if (Object.keys(errs).length) return
+
+    // Send only what changed; the phone's country and number always go together
+    const body = {}
+    if (f.fullName.trim() !== original.fullName) body.fullName = f.fullName.trim()
+    if (f.email.trim().toLowerCase() !== original.email) body.email = f.email.trim()
+    if (f.phoneNumber.trim() !== original.phoneNumber || f.phoneCountry !== original.phoneCountry) {
+      body.phoneCountry = f.phoneCountry
+      body.phoneNumber = f.phoneNumber.trim()
+    }
+    setBusy('profile')
+    try {
+      const { data } = await adminService.updateUser(user._id, body)
+      setUser((prev) => ({ ...prev, ...data, referredBy: prev.referredBy, reviewedBy: prev.reviewedBy }))
+      setProfileForm(null)
+      toast.success('User updated')
+      onChanged?.()
+    } catch (err) {
+      setProfileErrors({ fullName: err.details?.fullName, email: err.details?.email, phoneNumber: err.details?.phoneNumber })
+      if (!err.details) toast.error(err.message)
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const saveReferrer = async () => {
     setBusy('referrer')
     try {
@@ -138,7 +196,22 @@ export default function UserReviewDialog({ userId, onClose, onChanged }) {
               </button>
             )}
             <DialogHeader>
-              <DialogTitle className="text-subheading font-bold">{user.fullName}</DialogTitle>
+              <DialogTitle className="flex flex-wrap items-center gap-x-3 gap-y-1 text-subheading font-bold">
+                {profileForm ? (
+                  <span className="block w-full sm:w-80">
+                    <Input value={profileForm.fullName} maxLength={100} onChange={(e) => setField('fullName', e.target.value)} aria-label="Full name" aria-invalid={!!profileErrors.fullName} autoFocus />
+                    {profileErrors.fullName && <span className="block pt-1 text-caption font-normal text-destructive">{profileErrors.fullName}</span>}
+                  </span>
+                ) : (
+                  user.fullName
+                )}
+                {canManage && !deleted && !profileForm && (
+                  <Button size="sm" variant="outline" className="font-semibold" onClick={() => setProfileForm(profileFormOf(user))}>
+                    <PencilIcon />
+                    Edit
+                  </Button>
+                )}
+              </DialogTitle>
               <DialogDescription className="flex flex-wrap items-center gap-2">
                 <span className="font-semibold text-foreground">{user.applicationId}</span>
                 <StatusBadge tone={kyc.tone} icon={false}>{kyc.label}</StatusBadge>
@@ -148,8 +221,33 @@ export default function UserReviewDialog({ userId, onClose, onChanged }) {
 
             <div className="grid gap-x-8 sm:grid-cols-2">
               <dl>
-                <Row label="Email">{user.email}</Row>
-                <Row label="Phone">{user.phone}</Row>
+                <Row label="Email">
+                  {profileForm ? (
+                    <span className="block">
+                      <Input type="email" value={profileForm.email} maxLength={254} onChange={(e) => setField('email', e.target.value)} aria-label="Email" aria-invalid={!!profileErrors.email} />
+                      {profileErrors.email && <span className="block pt-1 text-caption text-destructive">{profileErrors.email}</span>}
+                    </span>
+                  ) : (
+                    user.email
+                  )}
+                </Row>
+                <Row label="Phone">
+                  {profileForm ? (
+                    <span className="block">
+                      <PhoneInput
+                        country={profileForm.phoneCountry}
+                        onCountryChange={(c) => setField('phoneCountry', c)}
+                        value={profileForm.phoneNumber}
+                        onChange={(e) => setField('phoneNumber', e.target.value)}
+                        aria-label="Phone number"
+                        invalid={!!profileErrors.phoneNumber}
+                      />
+                      {profileErrors.phoneNumber && <span className="block pt-1 text-caption text-destructive">{profileErrors.phoneNumber}</span>}
+                    </span>
+                  ) : (
+                    user.phone
+                  )}
+                </Row>
                 <Row label="Email verified">{user.emailVerified ? 'Yes' : 'No'}</Row>
                 <Row label="Referral code">{user.referralCode}</Row>
                 <Row label="Referred by">
@@ -199,6 +297,19 @@ export default function UserReviewDialog({ userId, onClose, onChanged }) {
                 </Row>
               </dl>
             </div>
+
+            {profileForm && (
+              <div className="flex flex-wrap items-center justify-end gap-2 rounded-lg bg-muted px-3 py-2.5">
+                <p className="mr-auto text-caption text-muted-foreground">Saved right away and recorded in the audit log. The user is not notified.</p>
+                <Button size="sm" variant="outline" disabled={busy === 'profile'} onClick={() => setProfileForm(null)}>
+                  Cancel
+                </Button>
+                <Button size="sm" disabled={busy === 'profile' || !profileDirty} onClick={saveProfile}>
+                  {busy === 'profile' && <Spinner />}
+                  Save changes
+                </Button>
+              </div>
+            )}
 
             {user.holdings && (
               <section className="rounded-lg border">

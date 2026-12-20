@@ -14,6 +14,7 @@ import { ADMIN_TICKET_STATUS, CATEGORY_LABEL, SUPPORT_CATEGORIES, TICKET_PRIORIT
 import { cn } from '@/lib/utils'
 import { getSupportStats, listSupportAgents, listSupportTickets } from '@/services/admin.service'
 import SupportAnalytics from './SupportAnalytics'
+import UserLink from '@/components/admin/UserLink'
 
 const FILTER_KEYS = ['q', 'status', 'category', 'days', 'assignee', 'scope', 'priority']
 const th = 'border-y border-divider bg-muted px-3 py-[12.5px] text-left text-caption font-semibold whitespace-nowrap text-muted-foreground'
@@ -187,7 +188,7 @@ export default function TicketInbox() {
                   <tr key={t.id} className="transition-colors hover:bg-muted/40">
                     <td className={`${td} pl-[25px] font-semibold`}>{t.ticketCode}</td>
                     <td className={td}>
-                      <p className="font-semibold">{t.user?.fullName ?? 'Deleted user'}</p>
+                      <p className="font-semibold">{t.user ? <UserLink user={t.user} /> : 'Deleted user'}</p>
                       <p className="pt-[3.75px] text-muted-foreground">{t.user?.referralCode ?? '—'}</p>
                     </td>
                     <td className={cn(td, 'min-w-[170px] font-semibold whitespace-normal')}>

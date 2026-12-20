@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useOutletContext, useSearchParams } from 'react-router-dom'
-import { CheckIcon, IdCardIcon, MailWarningIcon, ScanFaceIcon, SearchIcon, ShieldCheckIcon, UsersIcon, XCircleIcon } from 'lucide-react'
+import { useLocation, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom'
+import { CheckIcon, IdCardIcon, MailWarningIcon, PencilIcon, ScanFaceIcon, SearchIcon, ShieldCheckIcon, UsersIcon, XCircleIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -9,6 +9,8 @@ import FilterSelect from '@/components/admin/FilterSelect'
 import ExportButton from '@/components/admin/ExportButton'
 import Pagination from '@/components/admin/Pagination'
 import UserReviewDialog from '@/components/admin/UserReviewDialog'
+import UserLink from '@/components/admin/UserLink'
+import { useAdminAuth } from '@/hooks/useAdminAuth'
 import StatusBadge from '@/components/dashboard/StatusBadge'
 import { useAsync } from '@/hooks/useAsync'
 import { ACCOUNT_STATUS, DATE_RANGES, KYC_STATUS } from '@/lib/adminUsers'
@@ -53,6 +55,11 @@ function useDebounced(value, delay = 300) {
 
 export default function AdminUsersPage() {
   const { stats, refreshStats } = useOutletContext()
+  const { can } = useAdminAuth()
+  const canManage = can('users:manage')
+  const navigate = useNavigate()
+  const { id: profileId } = useParams()
+  const { search: urlSearch, state: navState } = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
   const filters = Object.fromEntries(FILTER_KEYS.map((k) => [k, searchParams.get(k) ?? '']))
   const page = Number(searchParams.get('page')) || 1
@@ -60,7 +67,8 @@ export default function AdminUsersPage() {
   const [search, setSearch] = useState(filters.q)
   const debouncedSearch = useDebounced(search.trim())
   const [selected, setSelected] = useState(() => new Set())
-  const [reviewId, setReviewId] = useState(null)
+  // The open profile lives in the URL (/admin/users/:id) so it can be linked to and shared
+  const reviewId = profileId ?? null
   const [reloadKey, setReloadKey] = useState(0)
   const [exporting, setExporting] = useState(false)
 
@@ -130,7 +138,8 @@ export default function AdminUsersPage() {
     setReloadKey((k) => k + 1)
     refreshStats()
   }, [refreshStats])
-  const closeReview = useCallback(() => setReviewId(null), [])
+  const openReview = (id, edit = false) => navigate(`/admin/users/${id}${urlSearch}`, { state: edit ? { edit: true } : undefined })
+  const closeReview = useCallback(() => navigate(`/admin/users${urlSearch}`, { replace: true }), [navigate, urlSearch])
 
   const from = pagination ? (pagination.page - 1) * pagination.limit + 1 : 0
   const to = pagination ? Math.min(pagination.page * pagination.limit, pagination.total) : 0
@@ -300,13 +309,15 @@ export default function AdminUsersPage() {
                     <td className={`${td} pl-5`}>
                       <Checkbox checked={selected.has(u.id)} onCheckedChange={() => toggleOne(u.id)} aria-label={`Select ${u.fullName}`} />
                     </td>
-                    <td className={`${td} text-title font-semibold`}>{u.fullName}</td>
+                    <td className={`${td} text-title font-semibold`}>
+                      <UserLink user={u} />
+                    </td>
                     <td className={td}>
                       <p className="text-title">{u.email}</p>
                       <p className="text-caption text-muted-foreground">{u.referralCode}</p>
                     </td>
                     <td className={td}>
-                      {u.referredBy ? <p className="text-title font-semibold">{u.referredBy.fullName}</p> : <span className="text-subtle">—</span>}
+                      {u.referredBy ? <p className="text-title font-semibold"><UserLink user={u.referredBy} /></p> : <span className="text-subtle">—</span>}
                     </td>
                     <td className={`${td} text-title text-muted-foreground`}>{formatDateTime24(u.registeredAt)}</td>
                     <td className={td}>
@@ -328,9 +339,17 @@ export default function AdminUsersPage() {
                       <StatusBadge tone={account.tone} icon={false}>{account.label}</StatusBadge>
                     </td>
                     <td className={td}>
-                      <Button variant="outline" className="h-[35px] rounded-lg px-[11.25px] text-title font-bold" onClick={() => setReviewId(u.id)}>
-                        Review
-                      </Button>
+                      <div className="flex gap-2">
+                        <Button variant="outline" className="h-[35px] rounded-lg px-[11.25px] text-title font-bold" onClick={() => openReview(u.id)}>
+                          Review
+                        </Button>
+                        {canManage && (
+                          <Button variant="outline" className="h-[35px] rounded-lg px-[11.25px] text-title font-bold" onClick={() => openReview(u.id, true)} aria-label={`Edit ${u.fullName}`}>
+                            <PencilIcon />
+                            Edit
+                          </Button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 )
@@ -361,7 +380,7 @@ export default function AdminUsersPage() {
         </div>
       </section>
 
-      <UserReviewDialog userId={reviewId} onClose={closeReview} onChanged={onReviewChanged} />
+      <UserReviewDialog userId={reviewId} onClose={closeReview} onChanged={onReviewChanged} startEditing={!!navState?.edit} />
     </>
   )
 }

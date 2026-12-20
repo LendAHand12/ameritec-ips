@@ -23,6 +23,7 @@ import { useAdminAuth } from '@/hooks/useAdminAuth'
 import { ORDER_STATUS } from '@/lib/orders'
 import { cn } from '@/lib/utils'
 import { getOrderStats, getOverview, getSupportStats, getUserStats, listAdminOrders, listUsers } from '@/services/admin.service'
+import UserLink from '@/components/admin/UserLink'
 
 const RANGES = [
   { value: 'today', label: 'Today' },
@@ -439,7 +440,7 @@ export default function AdminOverviewPage() {
                   <tr key={o.id} className="hover:bg-muted/40">
                     <td className={`${td} pl-[18.75px] text-caption`}>{formatDateTime24(o.createdAt)}</td>
                     <td className={`${td} text-caption font-bold`}>{o.orderCode}</td>
-                    <td className={`${td} text-caption font-semibold`}>{o.user?.fullName}</td>
+                    <td className={`${td} text-caption font-semibold`}><UserLink user={o.user} /></td>
                     <td className={`${td} text-caption`}><span className="flex items-center gap-2"><ShareSwatch type={o.shareType} />Share {o.shareType}</span></td>
                     <td className={`${td} text-caption font-semibold tabular-nums`}>{formatUsdt(o.amount)} USDT</td>
                     <td className={`${td} text-caption tabular-nums text-muted-foreground`}>{formatShares(o.shares)}</td>

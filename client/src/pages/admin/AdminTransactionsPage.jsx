@@ -15,6 +15,7 @@ import { formatInt, formatUsdt, formatShares, formatDateTime24 } from '@/lib/for
 import { ORDER_STATUS, PAYMENT_METHOD_LABEL } from '@/lib/orders'
 import { cn } from '@/lib/utils'
 import { exportOrders, getOrderStats, listAdminOrders } from '@/services/admin.service'
+import UserLink from '@/components/admin/UserLink'
 
 const FILTER_KEYS = ['q', 'status', 'paymentMethod', 'shareType']
 const th = 'border-y border-divider bg-muted px-2.5 py-[11.25px] text-left text-caption font-semibold whitespace-nowrap text-muted-foreground'
@@ -202,7 +203,7 @@ export default function AdminTransactionsPage() {
                   <tr key={o.id} className="transition-colors hover:bg-muted/40">
                     <td className={`${td} pl-5 text-title font-semibold`}>{o.orderCode}</td>
                     <td className={td}>
-                      <p className="text-title font-semibold">{o.user?.fullName}</p>
+                      <p className="text-title font-semibold"><UserLink user={o.user} /></p>
                       <p className="text-caption text-muted-foreground">{o.user?.email}</p>
                     </td>
                     <td className={td}>

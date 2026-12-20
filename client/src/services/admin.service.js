@@ -55,6 +55,7 @@ export const adjustBalance = (userId, data) => api.post(`/admin/users/${userId}/
 export const createManualOrder = (userId, data) => api.post(`/admin/users/${userId}/manual-order`, data)
 export const verifyUserEmail = (id) => api.patch(`/admin/users/${id}/verify-email`)
 export const changeUserReferrer = (id, referralCode) => api.patch(`/admin/users/${id}/referrer`, { referralCode })
+export const updateUser = (id, body) => api.patch(`/admin/users/${id}`, body)
 export const deleteUser = (id, reason) => api.delete(`/admin/users/${id}`, { data: { reason } })
 export const identityImageUrl = (id, side) => `${import.meta.env.VITE_API_URL ?? ''}/api/admin/users/${id}/identity/${side}`
 

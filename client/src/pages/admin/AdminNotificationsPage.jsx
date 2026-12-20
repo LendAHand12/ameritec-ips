@@ -12,6 +12,7 @@ import { useAsync } from '@/hooks/useAsync'
 import { formatDateTime24, formatInt } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import * as adminService from '@/services/admin.service'
+import UserLink from '@/components/admin/UserLink'
 
 const th = 'border-y border-divider bg-muted px-2.5 py-[11.25px] text-left text-caption font-semibold whitespace-nowrap text-muted-foreground'
 const td = 'border-b border-divider px-2.5 py-[11.25px] align-top text-caption'
@@ -267,7 +268,7 @@ export default function AdminNotificationsPage() {
                         </StatusBadge>
                       ) : (
                         <>
-                          <p className="font-semibold">{n.recipient?.fullName ?? 'Deleted user'}</p>
+                          <p className="font-semibold">{n.recipient ? <UserLink user={n.recipient} /> : 'Deleted user'}</p>
                           <p className="text-muted-foreground">{n.recipient?.email}</p>
                         </>
                       )}
