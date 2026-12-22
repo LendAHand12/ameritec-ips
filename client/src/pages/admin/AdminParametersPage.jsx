@@ -361,7 +361,7 @@ export default function AdminParametersPage() {
           </Field>
           {addressChanged && (
             <Field label="Authenticator code" hint="You are changing the receiving wallet. Enter the current 6-digit code from your authenticator app." error={errors.twoFactorCode}>
-              <Input size="lg" value={twoFactorCode} onChange={(e) => setTwoFactorCode(e.target.value.replace(/D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" placeholder="123456" className="font-mono text-sm" />
+              <Input size="lg" value={twoFactorCode} onChange={(e) => setTwoFactorCode(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" placeholder="123456" className="font-mono text-sm" />
             </Field>
           )}
         </Section>
