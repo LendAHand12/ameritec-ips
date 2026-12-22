@@ -8,7 +8,7 @@ const SEALED = [
   ['post', /^\/auth\/(register|register\/check|register\/2fa\/setup|register\/2fa\/verify|verify-email|resend-verification|forgot-password|reset-password|login|login\/2fa)$/],
   ['post', /^\/account\/(identity-photo\/[a-z]+|password|2fa\/setup|2fa\/enable|2fa\/disable)$/],
   ['patch', /^\/account\/phone$/],
-  ['post', /^\/trade\/orders(\/[^/]+\/(start-payment|pay|cancel))?$/],
+  ['post', /^\/trade\/orders(\/[^/]+\/(start-payment|payer|pay|cancel))?$/],
   ['put', /^\/referrals\/wallet$/],
   ['post', /^\/referrals\/withdrawals$/],
   ['post', /^\/admin\/(auth\/login|auth\/login\/2fa|me\/2fa\/(setup|enable|disable)|users\/[^/]+\/(manual-order|balance-adjustment)|orders\/[^/]+\/certificate)$/],

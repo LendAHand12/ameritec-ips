@@ -15,9 +15,6 @@ export const submitPaymentSchema = z.discriminatedUnion('method', [
       .trim()
       .regex(/^0x[0-9a-fA-F]{64}$/, 'Enter a valid transaction hash (0x… 66 characters)')
       .transform((v) => v.toLowerCase()),
-    // Wallet that sent the USDT, plus its signature over paymentProofMessage(): proves the submitter controls it
-    fromAddress: z.string().trim().regex(/^0x[0-9a-fA-F]{40}$/, 'Enter a valid wallet address').transform((v) => v.toLowerCase()),
-    signature: z.string().trim().regex(/^0x[0-9a-fA-F]+$/, 'Invalid wallet signature'),
   }),
   z.object({
     method: z.literal('zelle'),
@@ -26,6 +23,12 @@ export const submitPaymentSchema = z.discriminatedUnion('method', [
     reference: z.string().trim().max(100).optional(),
   }),
 ])
+
+// Sent before the USDT: the wallet that will pay, plus its signature over paymentProofMessage()
+export const setPayerSchema = z.object({
+  fromAddress: z.string().trim().regex(/^0x[0-9a-fA-F]{40}$/, 'Enter a valid wallet address').transform((v) => v.toLowerCase()),
+  signature: z.string().trim().regex(/^0x[0-9a-fA-F]+$/, 'Invalid wallet signature'),
+})
 
 export const listOrdersQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),

@@ -190,13 +190,12 @@ export async function submitPayment(req, res) {
     if (await Order.exists({ txHash: req.body.txHash, _id: { $ne: order._id } })) {
       throw new ApiError(409, 'This transaction has already been used for another order', { txHash: 'Transaction already used' }, 'TX_ALREADY_USED')
     }
-    const { txHash, fromAddress, signature } = req.body
-    if (!(await verifyPaymentProof({ orderCode: order.orderCode, txHash, fromAddress, signature }))) {
-      throw new ApiError(400, 'Could not verify that your wallet signed this payment', { txHash: 'Wallet signature is invalid' }, 'INVALID_PAYMENT_PROOF')
+    // The paying wallet must have proven ownership (setPayer) before the transfer; the chain check counts only its tokens
+    if (!order.payerAddress) {
+      throw new ApiError(400, 'Please confirm your wallet first, then try again', { txHash: 'Wallet not confirmed' }, 'PAYER_NOT_CONFIRMED')
     }
     order.paymentMethod = 'bep20'
-    order.txHash = txHash
-    order.payerAddress = fromAddress
+    order.txHash = req.body.txHash
     order.paymentError = undefined
     order.paidAt = new Date()
     order.status = ORDER_STATUS.VERIFYING
@@ -217,6 +216,21 @@ export async function submitPayment(req, res) {
   }
 
   res.json({ order: toOrderDto(await Order.findById(order._id)) })
+}
+
+/** Before paying: the customer signs with the wallet that will send the USDT, so only that wallet's transfer counts. */
+export async function setPayer(req, res) {
+  const order = await findMyOrder(req)
+  if (order.status !== ORDER_STATUS.AWAITING_PAYMENT && order.status !== ORDER_STATUS.PAYING) {
+    throw new ApiError(409, 'This order can no longer be paid', undefined, 'ORDER_NOT_PAYABLE')
+  }
+  const { fromAddress, signature } = req.body
+  if (!(await verifyPaymentProof({ orderCode: order.orderCode, fromAddress, signature }))) {
+    throw new ApiError(400, 'Could not verify that your wallet signed this payment', { signature: 'Wallet signature is invalid' }, 'INVALID_PAYMENT_PROOF')
+  }
+  order.payerAddress = fromAddress
+  await order.save()
+  res.json({ order: toOrderDto(order) })
 }
 
 /** Lets the client poll a VERIFYING order (also re-runs the on-chain check). */

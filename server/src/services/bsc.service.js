@@ -24,13 +24,17 @@ async function rpc(method, params) {
 
 const topicToAddress = (topic) => `0x${topic.slice(-40)}`.toLowerCase()
 
-/** The text the customer's wallet signs to prove they own the address that paid. Keep in sync with the client. */
-export const paymentProofMessage = (orderCode, txHash) => `Ameritec payment for order ${orderCode}\nTransaction: ${txHash.toLowerCase()}`
+/**
+ * The text the customer's wallet signs BEFORE sending the USDT, to prove they control the address that will pay.
+ * The chain check then only counts tokens that left this address. Keep in sync with the client.
+ */
+export const paymentProofMessage = (orderCode, address) =>
+  `Ameritec Pre-IPO: I am paying order ${orderCode} from this wallet.\nWallet: ${address.toLowerCase()}\nSigning does not move any funds.`
 
-/** True when `signature` is `address`'s signature over the payment proof for this order + tx. */
-export async function verifyPaymentProof({ orderCode, txHash, fromAddress, signature }) {
+/** True when `signature` is `address`'s signature over the payment proof for this order. */
+export async function verifyPaymentProof({ orderCode, fromAddress, signature }) {
   try {
-    return await verifyMessage({ address: fromAddress, message: paymentProofMessage(orderCode, txHash), signature })
+    return await verifyMessage({ address: fromAddress, message: paymentProofMessage(orderCode, fromAddress), signature })
   } catch {
     return false
   }

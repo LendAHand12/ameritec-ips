@@ -153,9 +153,11 @@ export default function WalletPanel({
                 <Spinner className="size-7" />
               </span>
             </span>
-            <h3 className="mt-4 text-subheading font-bold">{busy === 'sending' ? `Confirm in ${walletName}` : 'Completing your purchase…'}</h3>
+            <h3 className="mt-4 text-subheading font-bold">{busy === 'signing' ? `Sign in ${walletName}` : busy === 'sending' ? `Confirm in ${walletName}` : 'Completing your purchase…'}</h3>
             <p className="mt-1.5 max-w-sm text-caption text-muted-foreground">
-              {busy === 'sending'
+              {busy === 'signing'
+                ? 'Sign the message in your wallet to confirm this is your wallet. No funds move in this step. Don’t close this page.'
+                : busy === 'sending'
                 ? `Approve the transfer of ${formatUsdt(amount)} USDT in your wallet. Don’t close this page.`
                 : 'Your payment was sent. We’re finalising your order — this only takes a moment.'}
             </p>
