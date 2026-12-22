@@ -12,7 +12,7 @@ import * as adminSupport from '../controllers/adminSupport.controller.js'
 import * as auditLog from '../controllers/auditLog.controller.js'
 import { auditAction as act, auditTrail } from '../services/audit.service.js'
 import { auditStatsQuerySchema, exportAuditLogsQuerySchema, listAuditLogsQuerySchema } from '../validators/auditLog.validator.js'
-import { protectAdmin, requirePermission, requireSuperAdmin } from '../middlewares/auth.js'
+import { protectAdmin, requirePermission, requireSuperAdmin, requireSuperAdminFor } from '../middlewares/auth.js'
 import { adminIpGuard } from '../middlewares/adminIp.js'
 import { validate } from '../middlewares/validate.js'
 import { authLimiter, otpLimiter } from '../middlewares/rateLimit.js'
@@ -138,7 +138,7 @@ router.patch('/orders/:id/note', requirePermission('orders:manage'), act('order.
 router.get('/settings', requirePermission('parameters:view'), adminTrade.getSettingsHandler)
 router.put('/settings', requirePermission('parameters:manage'), act('settings.update'), validate(updateSettingsSchema), adminTrade.updateSettings)
 router.patch('/settings/access', requirePermission('parameters:manage'), act('settings.access'), validate(updateAccessSchema), adminTrade.updateAccess)
-router.post('/settings/zelle-qr', requirePermission('parameters:manage'), act('settings.zelle_qr'), settingsUpload.single('qr'), adminTrade.uploadZelleQr)
+router.post('/settings/zelle-qr', requirePermission('parameters:manage'), requireSuperAdminFor('change the Zelle QR code'), act('settings.zelle_qr'), settingsUpload.single('qr'), adminTrade.uploadZelleQr)
 router.get('/settings/zelle-qr', requirePermission('parameters:view'), adminTrade.getZelleQrAdmin)
 
 // Support tickets

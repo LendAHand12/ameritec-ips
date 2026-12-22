@@ -65,8 +65,10 @@ function Toggle({ checked, onChange, label, disabled }) {
 }
 
 export default function AdminParametersPage() {
-  const { can } = useAdminAuth()
+  const { admin, can } = useAdminAuth()
   const canManage = can('parameters:manage')
+  // Payment methods (BEP20 wallet, Zelle QR, on/off) are for super admins only; sub admins don't see them
+  const isSuper = admin?.role === 'super_admin'
   const [form, setForm] = useState(null)
   const [meta, setMeta] = useState(null)
   const [access, setAccess] = useState({ registrationOpen: true, purchasesOpen: true })
@@ -77,6 +79,8 @@ export default function AdminParametersPage() {
   const [twoFactorCode, setTwoFactorCode] = useState('')
   const [uploading, setUploading] = useState(false)
   const [qrVersion, setQrVersion] = useState(0)
+  const [qrCode, setQrCode] = useState('')
+  const [newQr, setNewQr] = useState(null) // image chosen but not uploaded yet: needs an authenticator code first
   const qrInput = useRef(null)
 
   const applyServerData = (data) => {
@@ -145,18 +149,31 @@ export default function AdminParametersPage() {
     }
   }
 
-  const uploadQr = async (e) => {
+  const chooseQr = (e) => {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
+    setQrCode('')
+    setNewQr({ file, url: URL.createObjectURL(file) })
+  }
+
+  const cancelQr = () => {
+    if (newQr) URL.revokeObjectURL(newQr.url)
+    setNewQr(null)
+    setQrCode('')
+  }
+
+  const uploadQr = async () => {
     setUploading(true)
     try {
-      const { data } = await adminService.uploadZelleQr(file)
+      const { data } = await adminService.uploadZelleQr(newQr.file, qrCode)
+      cancelQr()
       setMeta((m) => ({ ...m, hasQr: data.payment.zelle.hasQr }))
       setQrVersion((v) => v + 1)
       toast.success('Zelle QR updated')
     } catch (err) {
-      toast.error(err.details?.qr ?? err.message)
+      toast.error(err.details?.qr ?? err.details?.twoFactorCode ?? err.message)
+      if (err.details?.twoFactorCode) setQrCode('')
     } finally {
       setUploading(false)
     }
@@ -342,6 +359,7 @@ export default function AdminParametersPage() {
         </Field>
       </Section>
 
+      {isSuper && (
       <div className="grid gap-[17.5px] lg:grid-cols-2">
         <Section title="USDT (BEP20)" description="Payments are verified automatically on BNB Smart Chain.">
           <Toggle disabled={!canManage} checked={form.payment.bep20.enabled} onChange={(v) => set('payment.bep20.enabled', v)} label="Accept USDT (BEP20) payments" />
@@ -380,7 +398,9 @@ export default function AdminParametersPage() {
           <div className="space-y-1.5">
             <span className="text-caption font-semibold">Zelle QR code</span>
             <div className="flex items-center gap-4">
-              {meta?.hasQr ? (
+              {newQr ? (
+                <img src={newQr.url} alt="New Zelle QR code" className="size-24 rounded-lg border object-contain p-1" />
+              ) : meta?.hasQr ? (
                 <img
                   src={`${adminService.adminZelleQrUrl()}?v=${qrVersion}`}
                   alt="Zelle QR code"
@@ -389,7 +409,7 @@ export default function AdminParametersPage() {
               ) : (
                 <span className="flex size-24 items-center justify-center rounded-lg border border-dashed text-caption text-subtle">No QR</span>
               )}
-              <input ref={qrInput} type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={uploadQr} />
+              <input ref={qrInput} type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={chooseQr} />
 {canManage && (
               <Button type="button" variant="outline" onClick={() => qrInput.current?.click()} disabled={uploading}>
                 {uploading ? <Spinner /> : <ImageUpIcon />}
@@ -397,10 +417,27 @@ export default function AdminParametersPage() {
               </Button>
 )}
             </div>
+            {newQr && (
+              <>
+                <Field label="Authenticator code" hint="You are changing the Zelle QR code. Enter the current 6-digit code from your authenticator app.">
+                  <Input size="lg" value={qrCode} onChange={(e) => setQrCode(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" placeholder="123456" className="font-mono text-sm" />
+                </Field>
+                <div className="flex gap-2">
+                  <Button type="button" onClick={uploadQr} disabled={uploading || qrCode.length !== 6}>
+                    {uploading && <Spinner />}
+                    Confirm new QR
+                  </Button>
+                  <Button type="button" variant="outline" onClick={cancelQr} disabled={uploading}>
+                    Cancel
+                  </Button>
+                </div>
+              </>
+            )}
             <span className="block text-caption text-muted-foreground">This QR code is all customers need — export it from your bank’s Zelle screen (PNG/JPG, max 2 MB).</span>
           </div>
         </Section>
       </div>
+      )}
       </fieldset>
 
       <Dialog open={!!pendingAccess} onOpenChange={(o) => !o && !accessBusy && setPendingAccess(null)}>

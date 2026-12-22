@@ -16,6 +16,7 @@ import User from '../models/User.js'
 import Admin from '../models/Admin.js'
 import WalletTransaction from '../models/WalletTransaction.js'
 import { verifyTwoFactorCode } from '../services/twoFactor.service.js'
+import { readTwoFactorSecret } from '../utils/atRest.js'
 
 const orderRecord = (o) => ({ type: 'order', id: String(o._id ?? o.id), ref: o.orderCode })
 
@@ -38,6 +39,16 @@ const settingsSnapshot = (s) => ({
   'BEP20 wallet address': s.payment.bep20.address,
   'Zelle enabled': s.payment.zelle.enabled,
 })
+
+/** Where customer money goes is the most valuable thing to hijack: the admin must give a fresh authenticator code. */
+async function assertFreshTwoFactor(req, message) {
+  const admin = await Admin.findById(req.admin._id).select('+twoFactor.secret +twoFactor.lastUsedStep')
+  const code = req.body.twoFactorCode
+  const step = code && admin?.twoFactor?.secret ? verifyTwoFactorCode(readTwoFactorSecret(admin.twoFactor.secret, admin._id), code, admin.twoFactor.lastUsedStep) : null
+  if (step === null) throw new ApiError(400, message, { twoFactorCode: 'Authenticator code required' }, 'TWO_FACTOR_REQUIRED')
+  admin.twoFactor.lastUsedStep = step
+  await admin.save()
+}
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const removeFile = (dir, filename) => filename && fs.promises.unlink(path.resolve(dir, path.basename(filename))).catch(() => {})
@@ -307,16 +318,16 @@ export async function updateSettings(req, res) {
   }
 
   const settings = await getSettings()
-  // Changing where every customer payment goes is the most valuable thing to hijack: ask for a fresh authenticator code
+  // Changing where every customer payment goes: super admins only, with a fresh authenticator code
   if (payment.bep20.address.toLowerCase() !== (settings.payment.bep20.address ?? '').toLowerCase()) {
-    const admin = await Admin.findById(req.admin._id).select('+twoFactor.secret +twoFactor.lastUsedStep')
-    const code = req.body.twoFactorCode
-    const step = code && admin?.twoFactor?.secret ? verifyTwoFactorCode(admin.twoFactor.secret, code, admin.twoFactor.lastUsedStep) : null
-    if (step === null) {
-      throw new ApiError(400, 'Enter a fresh authenticator code to change the receiving wallet', { twoFactorCode: 'Authenticator code required' }, 'TWO_FACTOR_REQUIRED')
+    if (!req.admin.isSuperAdmin()) {
+      throw new ApiError(403, 'Only a super admin can change the receiving wallet', { 'payment.bep20.address': 'Super admin only' }, 'SUPER_ADMIN_ONLY')
     }
-    admin.twoFactor.lastUsedStep = step
-    await admin.save()
+    await assertFreshTwoFactor(req, 'Enter a fresh authenticator code to change the receiving wallet')
+  }
+  // Payment methods are a super admin matter: turning one on or off moves where customers can pay
+  if (!req.admin.isSuperAdmin() && (payment.bep20.enabled !== settings.payment.bep20.enabled || payment.zelle.enabled !== settings.payment.zelle.enabled)) {
+    throw new ApiError(403, 'Only a super admin can turn payment methods on or off', undefined, 'SUPER_ADMIN_ONLY')
   }
   if (payment.zelle.enabled && !settings.payment.zelle.qrImage) {
     throw new ApiError(400, 'Upload the Zelle QR code to enable Zelle payments', { 'payment.zelle.enabled': 'Upload the QR code first' })
@@ -361,6 +372,13 @@ export async function updateAccess(req, res) {
 
 export async function uploadZelleQr(req, res) {
   if (!req.file) throw new ApiError(400, 'Choose an image', { qr: 'Required' })
+  // The image is already on disk by now: drop it if the authenticator code is wrong
+  try {
+    await assertFreshTwoFactor(req, 'Enter a fresh authenticator code to change the Zelle QR code')
+  } catch (err) {
+    removeFile(env.settingsDir, req.file.filename)
+    throw err
+  }
   const settings = await getSettings()
   describeAudit(req, { record: { type: 'settings', id: 'global', ref: 'Operational Parameters' }, description: `${settings.payment.zelle.qrImage ? 'Replaced' : 'Uploaded'} Zelle QR code` })
   const previous = settings.payment.zelle.qrImage

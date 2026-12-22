@@ -39,6 +39,12 @@ export function requireSuperAdmin(req, res, next) {
   next()
 }
 
+/** Like requireSuperAdmin, with a message that says what is restricted. */
+export const requireSuperAdminFor = (what) => (req, res, next) => {
+  if (!req.admin.isSuperAdmin()) throw new ApiError(403, `Only a super admin can ${what}`, undefined, 'SUPER_ADMIN_ONLY')
+  next()
+}
+
 /** Admin sessions use their own cookie and token purpose — a customer session can never reach admin routes. */
 export async function protectAdmin(req, res, next) {
   const token = req.cookies?.[ADMIN_SESSION_COOKIE]
