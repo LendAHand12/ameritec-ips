@@ -282,6 +282,7 @@ const settingsDto = (s) => ({
   ),
   minPurchase: { first: fromCents(s.minPurchaseCents.first), next: fromCents(s.minPurchaseCents.next) },
   withdrawal: { mode: s.withdrawal.mode, minUsdt: s.withdrawal.minUsdt },
+  access: { registrationOpen: s.access.registrationOpen, purchasesOpen: s.access.purchasesOpen },
   payment: {
     bep20: { enabled: s.payment.bep20.enabled, address: s.payment.bep20.address },
     zelle: {
@@ -342,6 +343,19 @@ export async function updateSettings(req, res) {
   const changes = diff(before, settingsSnapshot(settings))
   describeAudit(req, { record: { type: 'settings', id: 'global', ref: 'Operational Parameters' }, changes, description: summarizeChanges(changes) })
 
+  res.json({ data: settingsDto(settings) })
+}
+
+const ACCESS_LABEL = { registrationOpen: 'Registration page', purchasesOpen: 'Payment / purchases' }
+
+/** Opens or closes sign-up or buying shares. Saved on its own so it takes effect (and is logged) immediately. */
+export async function updateAccess(req, res) {
+  const { key, open } = req.body
+  const settings = await getSettings()
+  const was = settings.access[key]
+  describeAudit(req, { record: { type: 'settings', id: 'global', ref: 'Operational Parameters' }, description: `${ACCESS_LABEL[key]}: ${was ? 'Open' : 'Closed'} → ${open ? 'Open' : 'Closed'}` })
+  settings.access[key] = open
+  await settings.save()
   res.json({ data: settingsDto(settings) })
 }
 

@@ -47,6 +47,7 @@ export const AUDIT_ACTIONS = {
   'order.delete': { category: 'transactions', label: 'Deleted Order' },
   'order.note_update': { category: 'transactions', label: 'Edited Internal Note' },
   'settings.update': { category: 'parameters', label: 'Updated Parameters' },
+  'settings.access': { category: 'parameters', label: 'Opened/Closed Registration or Purchases' },
   'settings.zelle_qr': { category: 'parameters', label: 'Updated Zelle QR Code' },
   'ticket.reply': { category: 'support', label: 'Replied to Ticket' },
   'ticket.update': { category: 'support', label: 'Updated Ticket' },

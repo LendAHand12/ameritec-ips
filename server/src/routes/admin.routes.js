@@ -28,7 +28,7 @@ import {
   updateTicketSchema,
 } from '../validators/support.validator.js'
 import { createAdminSchema, resetAdminPasswordSchema, roleSchema, sendNotificationSchema, updateAdminSchema } from '../validators/adminAccounts.validator.js'
-import { listAdminOrdersQuerySchema, manualOrderSchema, orderNoteSchema, rejectOrderSchema, updateSettingsSchema } from '../validators/adminTrade.validator.js'
+import { listAdminOrdersQuerySchema, manualOrderSchema, orderNoteSchema, rejectOrderSchema, updateAccessSchema, updateSettingsSchema } from '../validators/adminTrade.validator.js'
 import {
   adminLoginSchema,
   adminLoginTwoFactorSchema,
@@ -137,6 +137,7 @@ router.patch('/orders/:id/note', requirePermission('orders:manage'), act('order.
 // Operational parameters (share prices, commission, payment methods)
 router.get('/settings', requirePermission('parameters:view'), adminTrade.getSettingsHandler)
 router.put('/settings', requirePermission('parameters:manage'), act('settings.update'), validate(updateSettingsSchema), adminTrade.updateSettings)
+router.patch('/settings/access', requirePermission('parameters:manage'), act('settings.access'), validate(updateAccessSchema), adminTrade.updateAccess)
 router.post('/settings/zelle-qr', requirePermission('parameters:manage'), act('settings.zelle_qr'), settingsUpload.single('qr'), adminTrade.uploadZelleQr)
 router.get('/settings/zelle-qr', requirePermission('parameters:view'), adminTrade.getZelleQrAdmin)
 

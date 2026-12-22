@@ -94,6 +94,7 @@ export const adminCertificateUrl = (id) => `${import.meta.env.VITE_API_URL ?? ''
 // Operational parameters
 export const getSettings = () => api.get('/admin/settings')
 export const updateSettings = (data) => api.put('/admin/settings', data)
+export const updateAccess = (key, open) => api.patch('/admin/settings/access', { key, open })
 export function uploadZelleQr(file) {
   const form = new FormData()
   form.append('qr', file)

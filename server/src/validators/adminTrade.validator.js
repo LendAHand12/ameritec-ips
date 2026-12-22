@@ -48,6 +48,9 @@ const shareConfig = z.object({
   commissionPct: z.coerce.number().min(0, 'Commission must be 0–100%').max(100, 'Commission must be 0–100%'),
 })
 
+/** One switch at a time, saved on its own (so unsaved edits elsewhere on the page are never submitted by accident). */
+export const updateAccessSchema = z.object({ key: z.enum(['registrationOpen', 'purchasesOpen']), open: z.boolean() })
+
 export const updateSettingsSchema = z.object({
   // Needed only when the receiving wallet address changes: a fresh code from the admin's authenticator app
   twoFactorCode: z.string().trim().regex(/^d{6}$/, 'Enter the 6-digit code').optional(),

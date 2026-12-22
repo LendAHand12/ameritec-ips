@@ -3,12 +3,33 @@ import { ImageUpIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
+import { Switch } from '@/components/ui/switch'
 import { ShareSwatch } from '@/components/dashboard/ShareMarker'
 import { formatDateTime24 } from '@/lib/format'
 import { useAdminAuth } from '@/hooks/useAdminAuth'
 import * as adminService from '@/services/admin.service'
+
+const ACCESS_SWITCHES = [
+  {
+    key: 'registrationOpen',
+    title: 'Registration page',
+    open: 'New users can create an account.',
+    closed: 'The Register page shows a notice and sign-up requests are rejected.',
+    consequenceClose: 'New users will NOT be able to register. The Register page will show a “closed” notice.',
+    consequenceOpen: 'New users will be able to register again.',
+  },
+  {
+    key: 'purchasesOpen',
+    title: 'Payment / purchases',
+    open: 'Users can create orders and start paying.',
+    closed: 'New orders are rejected; payments already under way can still be submitted.',
+    consequenceClose: 'Users will NOT be able to create new orders or start a payment. Payments already under way can still be submitted.',
+    consequenceOpen: 'Users will be able to create orders and pay again.',
+  },
+]
 
 function Section({ title, description, children }) {
   return (
@@ -48,6 +69,9 @@ export default function AdminParametersPage() {
   const canManage = can('parameters:manage')
   const [form, setForm] = useState(null)
   const [meta, setMeta] = useState(null)
+  const [access, setAccess] = useState({ registrationOpen: true, purchasesOpen: true })
+  const [pendingAccess, setPendingAccess] = useState(null) // { key, open } waiting for the admin to confirm
+  const [accessBusy, setAccessBusy] = useState(false)
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
   const [twoFactorCode, setTwoFactorCode] = useState('')
@@ -63,6 +87,7 @@ export default function AdminParametersPage() {
       withdrawal: data.withdrawal,
       payment: { bep20: data.payment.bep20, zelle },
     })
+    setAccess(data.access)
     setMeta({ hasQr, updatedAt: data.updatedAt, savedAddress: (data.payment.bep20.address ?? '').toLowerCase() })
   }
 
@@ -103,6 +128,22 @@ export default function AdminParametersPage() {
 
   // Moving where customer payments go needs a fresh authenticator code
   const addressChanged = !!form && !!meta && form.payment.bep20.address.toLowerCase() !== meta.savedAddress
+
+  const confirmAccess = async () => {
+    const { key, open } = pendingAccess
+    setAccessBusy(true)
+    try {
+      const { data } = await adminService.updateAccess(key, open)
+      setAccess(data.access)
+      setMeta((m) => ({ ...m, updatedAt: data.updatedAt }))
+      toast.success(`${ACCESS_SWITCHES.find((s) => s.key === key).title} is now ${open ? 'open' : 'closed'}`)
+      setPendingAccess(null)
+    } catch (err) {
+      toast.error(err.message)
+    } finally {
+      setAccessBusy(false)
+    }
+  }
 
   const uploadQr = async (e) => {
     const file = e.target.files?.[0]
@@ -149,6 +190,28 @@ export default function AdminParametersPage() {
       </div>
 
       <fieldset disabled={!canManage} className="min-w-0 space-y-[17.5px]">
+      <Section
+        title="Registration & purchases"
+        description="Open or close sign-up and share purchases at any time. Each switch takes effect immediately after you confirm; it doesn’t wait for “Save changes”."
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          {ACCESS_SWITCHES.map(({ key, title, open: openText, closed: closedText }) => {
+            const isOpen = access[key]
+            return (
+              <div key={key} className={`rounded-lg border p-3.5 ${isOpen ? 'border-success/30 bg-success-soft/40' : 'border-destructive/30 bg-destructive/5'}`}>
+                <label className="flex cursor-pointer items-center justify-between gap-3">
+                  <span className="text-sm font-semibold">
+                    {title}: <span className={isOpen ? 'text-success' : 'text-destructive'}>{isOpen ? 'Open' : 'Closed'}</span>
+                  </span>
+                  <Switch checked={isOpen} disabled={!canManage || accessBusy} onCheckedChange={(v) => setPendingAccess({ key, open: v === true })} aria-label={title} />
+                </label>
+                <p className="pt-1.5 text-caption text-muted-foreground">{isOpen ? openText : closedText}</p>
+              </div>
+            )
+          })}
+        </div>
+      </Section>
+
       <div className="grid gap-[17.5px] lg:grid-cols-2">
         {['A', 'B'].map((t) => (
           <Section
@@ -339,6 +402,33 @@ export default function AdminParametersPage() {
         </Section>
       </div>
       </fieldset>
+
+      <Dialog open={!!pendingAccess} onOpenChange={(o) => !o && !accessBusy && setPendingAccess(null)}>
+        <DialogContent className="sm:max-w-md">
+          {pendingAccess && (() => {
+            const sw = ACCESS_SWITCHES.find((s) => s.key === pendingAccess.key)
+            return (
+              <>
+                <DialogHeader>
+                  <DialogTitle className="text-subheading font-bold">
+                    {pendingAccess.open ? 'Open' : 'Close'} {sw.title.toLowerCase()}?
+                  </DialogTitle>
+                  <DialogDescription>{pendingAccess.open ? sw.consequenceOpen : sw.consequenceClose} This takes effect immediately.</DialogDescription>
+                </DialogHeader>
+                <DialogFooter>
+                  <Button type="button" variant="outline" onClick={() => setPendingAccess(null)} disabled={accessBusy}>
+                    Cancel
+                  </Button>
+                  <Button type="button" variant={pendingAccess.open ? 'default' : 'destructive'} onClick={confirmAccess} disabled={accessBusy}>
+                    {accessBusy && <Spinner />}
+                    Yes, {pendingAccess.open ? 'open' : 'close'} it
+                  </Button>
+                </DialogFooter>
+              </>
+            )
+          })()}
+        </DialogContent>
+      </Dialog>
     </form>
   )
 }

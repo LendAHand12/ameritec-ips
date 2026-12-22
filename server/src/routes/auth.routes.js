@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import * as auth from '../controllers/auth.controller.js'
+import { requireRegistrationOpen } from '../middlewares/access.js'
 import { protect } from '../middlewares/auth.js'
 import { validate } from '../middlewares/validate.js'
 import { kycUpload } from '../middlewares/upload.js'
@@ -21,11 +22,12 @@ import {
 const router = Router()
 
 // Registration
-router.post('/register/check', authLimiter, sealed(), validate(accountInfoSchema), auth.checkAccountInfo)
-router.post('/register/2fa/setup', authLimiter, sealed(), validate(twoFactorSetupSchema), auth.setupTwoFactor)
-router.post('/register/2fa/verify', otpLimiter, sealed(), validate(twoFactorVerifySetupSchema), auth.verifyTwoFactorSetup)
+router.post('/register/check', requireRegistrationOpen, authLimiter, sealed(), validate(accountInfoSchema), auth.checkAccountInfo)
+router.post('/register/2fa/setup', requireRegistrationOpen, authLimiter, sealed(), validate(twoFactorSetupSchema), auth.setupTwoFactor)
+router.post('/register/2fa/verify', requireRegistrationOpen, otpLimiter, sealed(), validate(twoFactorVerifySetupSchema), auth.verifyTwoFactorSetup)
 router.post(
   '/register',
+  requireRegistrationOpen,
   authLimiter,
   // Three ID photos of up to KYC_MAX_SIZE_MB each, sealed
   sealed({

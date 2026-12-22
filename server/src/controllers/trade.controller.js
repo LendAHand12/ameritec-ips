@@ -64,6 +64,7 @@ export async function getTradeConfig(req, res) {
   const { bep20, zelle } = settings.payment
   const { firstPurchase, minCents } = await minPurchaseFor(req.user._id, settings)
   res.json({
+    purchasesOpen: settings.access.purchasesOpen,
     shares: sharesDto(settings),
     minPurchase: { amount: fromCents(minCents), firstPurchase },
     paymentMethods: {
@@ -179,6 +180,10 @@ export async function submitPayment(req, res) {
 
   const settings = await getSettings()
   const { method } = req.body
+  // Purchases closed: a payment already under way (USDT started) can still be submitted, but a fresh one can't begin
+  if (!settings.access.purchasesOpen && order.status === ORDER_STATUS.AWAITING_PAYMENT) {
+    throw new ApiError(403, 'Share purchases are closed right now. Please check back later.', undefined, 'PURCHASES_CLOSED')
+  }
 
   if (method === 'bep20') {
     if (!settings.payment.bep20.enabled || !settings.payment.bep20.address) throw new ApiError(400, 'USDT payment is not available')
@@ -257,7 +262,7 @@ export async function downloadCertificate(req, res) {
 }
 
 export async function getZelleQr(req, res) {
-  const { payment } = await getSettings()
-  if (!payment.zelle.enabled || !payment.zelle.qrImage || !canUseZelle(req.user)) throw new ApiError(404, 'Not found')
+  const { payment, access } = await getSettings()
+  if (!access.purchasesOpen || !payment.zelle.enabled || !payment.zelle.qrImage || !canUseZelle(req.user)) throw new ApiError(404, 'Not found')
   await sendPrivateFile(res, env.settingsDir, payment.zelle.qrImage, { cache: 'private, max-age=300' })
 }

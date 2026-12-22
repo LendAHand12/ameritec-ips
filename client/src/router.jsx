@@ -11,6 +11,7 @@ import ApplicationStatusPage from '@/pages/auth/ApplicationStatusPage'
 import ForgotPasswordPage from '@/pages/auth/ForgotPasswordPage'
 import DashboardPage from '@/pages/user/DashboardPage'
 import TradePage from '@/pages/trade/TradePage'
+import TradeGate from '@/components/trade/TradeGate'
 import OrderPaymentPage from '@/pages/trade/OrderPaymentPage'
 import OrdersPage from '@/pages/trade/OrdersPage'
 import ReferralsPage from '@/pages/user/ReferralsPage'
@@ -36,7 +37,6 @@ import AdminSupportPage from '@/pages/admin/AdminSupportPage'
 import AdminNotificationsPage from '@/pages/admin/AdminNotificationsPage'
 import AdminSupportTicketPage from '@/pages/admin/AdminSupportTicketPage'
 import AdminAuditLogsPage from '@/pages/admin/AdminAuditLogsPage'
-import { TRADE_ENABLED } from '@/lib/features'
 
 const router = createBrowserRouter([
   {
@@ -68,14 +68,16 @@ const router = createBrowserRouter([
             element: <UserLayout />,
             children: [
               { path: 'dashboard', element: <DashboardPage /> },
-              // Not open yet: the Trade URLs go back to the dashboard
-              ...(TRADE_ENABLED
-                ? [
-                    { path: 'trade', element: <TradePage /> },
-                    { path: 'trade/orders', element: <OrdersPage /> },
-                    { path: 'trade/orders/:id', element: <OrderPaymentPage /> },
-                  ]
-                : [{ path: 'trade/*', element: <Navigate to="/dashboard" replace /> }]),
+              {
+                path: 'trade',
+                element: (
+                  <TradeGate>
+                    <TradePage />
+                  </TradeGate>
+                ),
+              },
+              { path: 'trade/orders', element: <OrdersPage /> },
+              { path: 'trade/orders/:id', element: <OrderPaymentPage /> },
               { path: 'referrals', element: <ReferralsPage /> },
               { path: 'guide', element: <GuidePage /> },
               { path: 'support', element: <SupportPage /> },

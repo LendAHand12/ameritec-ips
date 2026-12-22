@@ -313,6 +313,8 @@ export default function OrderPaymentPage() {
 
   const status = ORDER_STATUS[order.status]
   const canPay = order.status === 'awaiting_payment' || order.status === 'paying'
+  // Purchases closed by an admin: an order that hasn't started paying can't begin now (one already paying can finish)
+  const purchasesClosed = config.purchasesOpen === false && order.status === 'awaiting_payment'
   const methods = [
     config.paymentMethods.bep20 && { value: 'bep20', label: 'USDT (BEP20)' },
     config.paymentMethods.zelle && { value: 'zelle', label: 'Zelle' },
@@ -332,7 +334,13 @@ export default function OrderPaymentPage() {
         <Panel className="space-y-6 p-5 sm:p-[30px]">
           {order.status !== 'awaiting_payment' && <StatusPanel order={order} />}
 
-          {canPay && (
+          {purchasesClosed && (
+            <p className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm font-semibold text-warning">
+              Share purchases are closed right now, so this order can’t be paid yet. Please check back later.
+            </p>
+          )}
+
+          {canPay && !purchasesClosed && (
             <div className="space-y-5">
               <PanelHeader
                 title="Payment method"

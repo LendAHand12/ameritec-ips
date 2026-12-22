@@ -17,13 +17,13 @@ import { useAuth } from '@/hooks/useAuth'
 import { formatDateTime24, formatUsdt } from '@/lib/format'
 import { LEGAL_LINKS } from '@/lib/legal'
 import { cn } from '@/lib/utils'
+import { usePurchasesOpen } from '@/hooks/usePurchasesOpen'
 import { listNotifications, markNotificationsRead } from '@/services/notification.service'
 import { getTradeConfig } from '@/services/trade.service'
-import { TRADE_ENABLED } from '@/lib/features'
 
 const USER_NAV = [
   { to: '/dashboard', label: 'Dashboard' },
-  ...(TRADE_ENABLED ? [{ to: '/trade', label: 'Trade' }] : []),
+  { to: '/trade', label: 'Trade' },
   { to: '/referrals', label: 'Referral & Commission' },
   { to: '/guide', label: 'Guide' },
   { to: '/support', label: 'Support' },
@@ -39,9 +39,12 @@ const initials = (name = '') =>
     .toUpperCase()
 
 function MainNav({ className, itemClassName }) {
+  const { open: purchasesOpen } = usePurchasesOpen()
+  // The Trade page disappears while an admin has purchases closed
+  const items = USER_NAV.filter((item) => item.to !== '/trade' || purchasesOpen)
   return (
     <nav aria-label="Main navigation" className={className}>
-      {USER_NAV.map((item) => (
+      {items.map((item) => (
         <NavLink
           key={item.to}
           to={item.to}

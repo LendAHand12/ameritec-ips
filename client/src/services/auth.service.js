@@ -35,3 +35,6 @@ export const loginTwoFactor = (loginToken, code) => api.post('/auth/login/2fa', 
 export const logout = () => api.post('/auth/logout')
 
 export const getMe = () => api.get('/auth/me')
+
+/** Whether sign-up (and buying) is currently open; public, no login needed. */
+export const getPublicStatus = () => api.get('/public/status')

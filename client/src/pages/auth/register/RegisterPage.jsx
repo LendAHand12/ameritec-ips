@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { LockIcon } from 'lucide-react'
 import { toast } from 'sonner'
+import { useAsync } from '@/hooks/useAsync'
 import { guessDefaultCountry } from '@/lib/countries'
 import { normalizeReferralCode } from '@/lib/normalize'
 import { REFERRAL_PARAM, clearStoredReferralCode, getStoredReferralCode } from '@/lib/referral'
-import { register } from '@/services/auth.service'
+import { getPublicStatus, register } from '@/services/auth.service'
 import AuthCard from '@/components/auth/AuthCard'
 import { ACCOUNT_FIELDS, STEPS, STEP_INDEX } from './constants'
 import Stepper from './Stepper'
@@ -18,6 +20,7 @@ const pick = (obj, keys) => Object.fromEntries(Object.entries(obj ?? {}).filter(
 export default function RegisterPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
+  const { data: status } = useAsync(getPublicStatus, [])
   const [step, setStep] = useState(0)
   const [submitting, setSubmitting] = useState(false)
   // Field errors from the final submit, shown when the user is sent back to the relevant step
@@ -85,6 +88,22 @@ export default function RegisterPage() {
   const back = () => goTo(step - 1)
 
   const { icon: StepIcon, title, description } = STEPS[step]
+
+  // An admin has closed sign-up: show a notice instead of the form (the server rejects sign-ups too)
+  if (status && !status.registrationOpen) {
+    return (
+      <div className="w-full max-w-[560px]">
+        <AuthCard icon={LockIcon} title="Registration is closed" description="We aren’t accepting new accounts right now. Please check back later.">
+          <p className="text-center text-title text-muted-foreground">
+            Already have an account?{' '}
+            <Link to="/login" className="ml-2 text-primary hover:underline">
+              Sign In
+            </Link>
+          </p>
+        </AuthCard>
+      </div>
+    )
+  }
 
   return (
     <div className="w-full max-w-[975px]">

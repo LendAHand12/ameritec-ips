@@ -38,6 +38,11 @@ const settingSchema = new mongoose.Schema(
       mode: { type: String, enum: ['manual', 'auto'], default: 'manual' },
       minUsdt: { type: Number, min: 0, default: () => env.withdrawal.minUsdt },
     },
+    // Switches an admin flips to open/close sign-up and buying shares (both open by default)
+    access: {
+      registrationOpen: { type: Boolean, default: true },
+      purchasesOpen: { type: Boolean, default: true },
+    },
     payment: {
       bep20: {
         enabled: { type: Boolean, default: false },

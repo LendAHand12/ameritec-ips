@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowRightIcon, BanknoteIcon, CalculatorIcon, CheckIcon, CoinsIcon, InfoIcon, ShieldCheckIcon, TrendingUpIcon } from 'lucide-react'
+import { ArrowRightIcon, BanknoteIcon, CalculatorIcon, CheckIcon, CoinsIcon, InfoIcon, LockIcon, ShieldCheckIcon, TrendingUpIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -75,7 +75,8 @@ export default function TradePage() {
   const amountCents = shares * priceCents
   const amount = amountCents / 100
   const total = amount
-  const hasPaymentMethod = !!((config?.paymentMethods.bep20 && walletConfigured) || config?.paymentMethods.zelle)
+  const purchasesClosed = config?.purchasesOpen === false
+  const hasPaymentMethod = !purchasesClosed && !!((config?.paymentMethods.bep20 && walletConfigured) || config?.paymentMethods.zelle)
   const minCents = Math.round((config?.minPurchase.amount ?? 0) * 100)
   const minLabel = config?.minPurchase.firstPurchase ? 'Minimum first purchase' : 'Minimum purchase'
   const belowMin = validShares && amountCents < minCents
@@ -141,11 +142,21 @@ export default function TradePage() {
         </div>
       )}
 
+      {purchasesClosed && (
+        <div role="alert" className="flex items-start gap-3 rounded-xl border border-warning/30 bg-warning/10 p-4 text-warning">
+          <LockIcon className="mt-0.5 size-5 shrink-0" />
+          <div>
+            <p className="text-title font-bold">Share purchases are closed</p>
+            <p className="pt-0.5 text-caption">We’re not accepting new orders right now. Please check back later. Your existing orders are unaffected.</p>
+          </div>
+        </div>
+      )}
+
       {config && (
         <div className="flex flex-col gap-[17.5px]">
           <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-[17.5px] xl:grid-cols-[minmax(0,1fr)_469.5px]">
             {/* Buy form */}
-            <Panel className="p-5 sm:p-[30px]">
+            <Panel className={cn('p-5 sm:p-[30px]', purchasesClosed && 'pointer-events-none opacity-50 select-none')} inert={purchasesClosed ? '' : undefined}>
               <PanelHeader
                 className="border-b border-divider pb-[25px]"
                 title="Buy Shares"
@@ -268,7 +279,9 @@ export default function TradePage() {
                 <p className="pt-2.5 text-center text-caption text-subtle">
                   {hasPaymentMethod
                     ? 'You’ll review all details before confirming.'
-                    : 'Payments are not available right now. Please contact support.'}
+                    : purchasesClosed
+                      ? 'Share purchases are closed right now. Please check back later.'
+                      : 'Payments are not available right now. Please contact support.'}
                 </p>
               </div>
             </Panel>
