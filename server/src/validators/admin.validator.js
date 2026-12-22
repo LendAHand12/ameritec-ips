@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { getCountries } from 'libphonenumber-js/max'
 import { emailSchema } from './auth.validator.js'
-import { normalizeFullName, normalizeReferralCode } from '../utils/normalize.js'
+import { formatFullName, normalizeReferralCode } from '../utils/normalize.js'
 import { ACCOUNT_STATUS, USER_STATUS } from '../models/User.js'
 
 const withinDays = z.coerce.number().int().min(1).max(3650).optional()
@@ -126,7 +126,7 @@ export const updateUserSchema = z
   .object({
     fullName: z
       .string()
-      .transform(normalizeFullName)
+      .transform(formatFullName)
       .pipe(z.string().min(2, 'Full name is too short').max(100, 'Full name is too long'))
       .optional(),
     email: emailSchema.optional(),

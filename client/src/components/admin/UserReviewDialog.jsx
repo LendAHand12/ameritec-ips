@@ -10,6 +10,7 @@ import { useAdminAuth } from '@/hooks/useAdminAuth'
 import AdjustBalanceDialog from '@/components/admin/AdjustBalanceDialog'
 import ManualPurchaseDialog from '@/components/admin/ManualPurchaseDialog'
 import PhoneInput from '@/components/auth/PhoneInput'
+import { formatFullName } from '@/lib/normalize'
 import { COUNTRIES, COUNTRY_BY_ISO } from '@/lib/countries'
 import UserNetwork from '@/components/admin/UserNetwork'
 import StatusBadge from '@/components/dashboard/StatusBadge'
@@ -145,7 +146,7 @@ export default function UserReviewDialog({ userId, onClose, onChanged, startEdit
 
     // Send only what changed; the phone's country and number always go together
     const body = {}
-    if (f.fullName.trim() !== original.fullName) body.fullName = f.fullName.trim()
+    if (formatFullName(f.fullName) !== original.fullName) body.fullName = formatFullName(f.fullName)
     if (f.email.trim().toLowerCase() !== original.email) body.email = f.email.trim()
     if (f.phoneNumber.trim() !== original.phoneNumber || f.phoneCountry !== original.phoneCountry) {
       body.phoneCountry = f.phoneCountry
@@ -199,7 +200,7 @@ export default function UserReviewDialog({ userId, onClose, onChanged, startEdit
               <DialogTitle className="flex flex-wrap items-center gap-x-3 gap-y-1 text-subheading font-bold">
                 {profileForm ? (
                   <span className="block w-full sm:w-80">
-                    <Input value={profileForm.fullName} maxLength={100} onChange={(e) => setField('fullName', e.target.value)} aria-label="Full name" aria-invalid={!!profileErrors.fullName} autoFocus />
+                    <Input value={profileForm.fullName} maxLength={100} onChange={(e) => setField('fullName', e.target.value)} onBlur={(e) => setField('fullName', formatFullName(e.target.value))} aria-label="Full name" aria-invalid={!!profileErrors.fullName} autoFocus />
                     {profileErrors.fullName && <span className="block pt-1 text-caption font-normal text-destructive">{profileErrors.fullName}</span>}
                   </span>
                 ) : (

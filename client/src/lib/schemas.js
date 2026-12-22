@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { isValidPhoneNumber } from 'libphonenumber-js'
-import { normalizeEmail, normalizeReferralCode } from './normalize'
+import { formatFullName, normalizeEmail, normalizeReferralCode } from './normalize'
 
 // Mirrors server/src/validators/auth.validator.js — the server stays the source of truth
 
@@ -30,7 +30,7 @@ export const otpSchema = z.string().regex(/^\d{6}$/, 'Enter the 6-digit code')
 
 export const accountInfoSchema = z
   .object({
-    fullName: z.string().trim().min(2, 'Full name is too short').max(100, 'Full name is too long'),
+    fullName: z.string().transform(formatFullName).pipe(z.string().min(2, 'Full name is too short').max(100, 'Full name is too long')),
     email: emailSchema,
     phoneCountry: z.string().min(1, 'Select a country code'),
     phoneNumber: z.string().trim().min(1, 'Phone number is required'),

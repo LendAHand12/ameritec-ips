@@ -7,6 +7,8 @@
     "start": "node src/server.js",
     "seed:admin": "node scripts/seedAdmin.js",
     "migrate:order-notes": "node scripts/migrateOrderNotes.js",
+    "format:user-names": "node scripts/formatUserNames.js --apply",
+    "format:user-names:preview": "node scripts/formatUserNames.js",
     "seed:user": "node scripts/seedUser.js",
     "faces:duplicates": "node scripts/findDuplicateFaces.js"
   },

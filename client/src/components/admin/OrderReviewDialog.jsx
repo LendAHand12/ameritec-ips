@@ -12,6 +12,8 @@ import { ORDER_STATUS, PAYMENT_METHOD_LABEL, bscscanTxUrl } from '@/lib/orders'
 import * as adminService from '@/services/admin.service'
 import UserLink from '@/components/admin/UserLink'
 
+const TX_HASH = /^0x[0-9a-fA-F]{64}$/
+
 const OPEN = ['awaiting_payment', 'paying', 'verifying', 'pending_review']
 
 function Row({ label, children }) {
@@ -131,8 +133,20 @@ export default function OrderReviewDialog({ orderId, onClose, onChanged }) {
                 <Row label="Method">{order.paymentMethod ? PAYMENT_METHOD_LABEL[order.paymentMethod] : 'Not paid yet'}</Row>
                 {order.manual && (
                   <Row label={order.manual.kind === 'convert' ? 'Share conversion' : 'Created manually'}>
-                    {order.manual.kind === 'convert' ? 'Shares credited by an admin, no payment received' : 'By an admin'} · referral commission {order.manual.commissionPaid ? 'paid' : 'not paid'}
-                    {order.manual.reference && <span className="block text-muted-foreground">Reference: {order.manual.reference}</span>}
+                    {order.manual.kind === 'convert' ? `Shares credited by ${order.manual.createdBy}, no payment received` : `By ${order.manual.createdBy}`} · referral commission {order.manual.commissionPaid ? 'paid' : 'not paid'}
+                    {order.manual.reference && (
+                      <span className="block break-all text-muted-foreground">
+                        Reference:{' '}
+                        {TX_HASH.test(order.manual.reference) ? (
+                          <a href={bscscanTxUrl(order.manual.reference)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
+                            {order.manual.reference}
+                            <ExternalLinkIcon className="size-3.5 shrink-0" />
+                          </a>
+                        ) : (
+                          order.manual.reference
+                        )}
+                      </span>
+                    )}
                   </Row>
                 )}
                 {order.txHash && (
@@ -161,10 +175,15 @@ export default function OrderReviewDialog({ orderId, onClose, onChanged }) {
                 {order.chainCheck?.state === 'verified' && <Row label="On-chain check">Verified</Row>}
                 {order.completedAt && (
                   <Row label="Completed">
-                    {formatDateTime24(order.completedAt)} · {order.completedBy === 'system' ? 'verified on-chain' : 'approved by admin'}
+                    {formatDateTime24(order.completedAt)} · {order.completedBy === 'system' ? 'verified on-chain' : `approved by ${order.reviewedBy ?? 'admin'}`}
                   </Row>
                 )}
-                {order.rejectionReason && <Row label="Rejection reason">{order.rejectionReason}</Row>}
+                {order.rejectionReason && (
+                  <Row label="Rejection reason">
+                    {order.rejectionReason}
+                    {order.reviewedBy && <span className="block text-muted-foreground">Rejected by {order.reviewedBy}</span>}
+                  </Row>
+                )}
               </dl>
             </section>
 
@@ -293,7 +312,7 @@ export default function OrderReviewDialog({ orderId, onClose, onChanged }) {
               </div>
             )}
 
-            {canManage && order.manual?.kind === 'convert' && !rejecting && (
+            {canManage && order.manual && !rejecting && (
               <div className={open ? '' : 'border-t pt-4'}>
                 <Button variant="outline" className="text-destructive" disabled={!!busy} onClick={onDelete}>
                   {busy === 'delete' ? <Spinner /> : <Trash2Icon />}

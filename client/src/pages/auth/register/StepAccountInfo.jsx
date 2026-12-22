@@ -12,6 +12,7 @@ import PasswordRequirements from '@/components/auth/PasswordRequirements'
 import PhoneInput from '@/components/auth/PhoneInput'
 import { applyFieldErrors } from '@/lib/api'
 import { LEGAL_LINKS } from '@/lib/legal'
+import { formatFullName } from '@/lib/normalize'
 import { accountInfoSchema } from '@/lib/schemas'
 import { checkAccountInfo } from '@/services/auth.service'
 import { ACCOUNT_FIELDS } from './constants'
@@ -23,6 +24,7 @@ export default function StepAccountInfo({ defaultValues, serverErrors, onNext })
     register,
     handleSubmit,
     setError,
+    setValue,
     watch,
     formState: { errors, isSubmitting },
   } = useForm({ resolver: zodResolver(accountInfoSchema), defaultValues })
@@ -52,7 +54,10 @@ export default function StepAccountInfo({ defaultValues, serverErrors, onNext })
             autoComplete="name"
             placeholder="Enter your full legal name"
             aria-invalid={!!errors.fullName}
-            {...register('fullName')}
+            {...register('fullName', {
+              // Show the stored form right away ("Anh Kiệt" → "ANH KIET") so the name never changes unexpectedly later
+              onBlur: (e) => setValue('fullName', formatFullName(e.target.value), { shouldDirty: true, shouldValidate: !!errors.fullName }),
+            })}
           />
         </FormField>
 

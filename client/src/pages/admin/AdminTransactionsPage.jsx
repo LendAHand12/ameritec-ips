@@ -220,7 +220,7 @@ export default function AdminTransactionsPage() {
                         {status.label}
                       </StatusBadge>
                       {o.manual && (
-                        <span className="ml-2 rounded-md bg-muted px-1.5 py-0.5 text-caption font-semibold text-muted-foreground" title={o.manual.kind === 'convert' ? 'Shares credited by an admin (conversion, no payment)' : 'Created by hand by an admin'}>
+                        <span className="ml-2 rounded-md bg-muted px-1.5 py-0.5 text-caption font-semibold text-muted-foreground" title={o.manual.kind === 'convert' ? `Shares credited by ${o.manual.createdBy} (conversion, no payment)` : `Created by hand by ${o.manual.createdBy}`}>
                           {o.manual.kind === 'convert' ? 'Convert' : 'Manual'}
                         </span>
                       )}

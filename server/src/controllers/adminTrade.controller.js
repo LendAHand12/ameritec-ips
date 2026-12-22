@@ -44,16 +44,29 @@ const removeFile = (dir, filename) => filename && fs.promises.unlink(path.resolv
 
 const noteOf = (o) => withLineBreaks(o.internalNote) ?? null
 
-const toAdminOrderDto = (o) => ({
+const toAdminOrderDtoWith = (o, adminNames) => ({
   ...toOrderDto(o),
   user: o.user && { id: o.user.id, fullName: o.user.fullName, email: o.user.email, phone: o.user.phone, referralCode: o.user.referralCode },
   completedBy: o.completedBy ?? null,
-  manual: o.manual?.createdBy ? { reference: o.manual.reference ?? null,commissionPaid: !!o.manual.commissionPaid, kind: o.manual.kind ?? 'payment' } : null,
+  reviewedBy: o.reviewedBy ? (adminNames.get(String(o.reviewedBy)) ?? 'Deleted admin') : null,
+  manual: o.manual?.createdBy ? { createdBy: adminNames.get(String(o.manual.createdBy)) ?? 'Deleted admin', reference: o.manual.reference ?? null, commissionPaid: !!o.manual.commissionPaid, kind: o.manual.kind ?? 'payment' } : null,
   // Background on-chain audit of an instantly-completed wallet payment
   chainCheck: o.chainCheck?.state ? { state: o.chainCheck.state, reason: o.chainCheck.reason ?? null } : null,
   internalNote: noteOf(o),
   certificate: o.certificate?.filename ? { originalName: o.certificate.originalName, mimeType: o.certificate.mimeType ?? null, uploadedAt: o.certificate.uploadedAt } : null,
 })
+
+/** Orders → admin DTOs, with the name of the admin who created each manual order. */
+async function adminNamesOf(orders) {
+  const ids = [...new Set(orders.flatMap((o) => [o.manual?.createdBy, o.reviewedBy]).filter(Boolean).map(String))]
+  const admins = ids.length ? await Admin.find({ _id: { $in: ids } }).select('fullName') : []
+  return new Map(admins.map((a) => [String(a._id), a.fullName]))
+}
+async function toAdminOrderDtos(orders) {
+  const adminNames = await adminNamesOf(orders)
+  return orders.map((o) => toAdminOrderDtoWith(o, adminNames))
+}
+const toAdminOrderDto = async (o) => (await toAdminOrderDtos([o]))[0]
 
 async function findOrderOrThrow(id) {
   const order = await Order.findById(id).populate('user', 'fullName email phone referralCode')
@@ -85,13 +98,14 @@ export async function listOrders(req, res) {
     Order.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).populate('user', 'fullName email phone referralCode'),
     Order.countDocuments(filter),
   ])
-  res.json({ data: items.map(toAdminOrderDto), pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } })
+  res.json({ data: await toAdminOrderDtos(items), pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } })
 }
 
 /** The Transactions list (current filters, every page) as an Excel file. */
 export async function exportOrders(req, res) {
   const filter = await buildOrderFilter(req.validatedQuery)
   const orders = await Order.find(filter).sort({ createdAt: -1 }).limit(50_000).populate('user', 'fullName email phone referralCode')
+  const adminNames = await adminNamesOf(orders)
 
   await sendExcel(res, {
     filename: `danh-sach-giao-dich-${stamp()}.xlsx`,
@@ -129,7 +143,7 @@ export async function exportOrders(req, res) {
       price: fromCents(o.priceCents),
       amount: fromCents(o.amountCents),
       paymentMethod: o.manual?.kind === 'convert' ? '—' : (VI.paymentMethod[o.paymentMethod] ?? ''),
-      kind: !o.manual?.createdBy ? 'Người dùng tự mua' : o.manual.kind === 'convert' ? 'Quy đổi cổ phần (admin)' : 'Admin tạo tay',
+      kind: !o.manual?.createdBy ? 'Người dùng tự mua' : o.manual.kind === 'convert' ? `Quy đổi cổ phần (${adminNames.get(String(o.manual.createdBy)) ?? 'admin đã xóa'})` : `Admin tạo tay (${adminNames.get(String(o.manual.createdBy)) ?? 'admin đã xóa'})`,
       status: VI.orderStatus[o.status] ?? o.status,
       txHash: o.txHash,
       zelleReference: o.zelleReference,
@@ -160,7 +174,7 @@ export async function getOrderStats(req, res) {
 }
 
 export async function getOrder(req, res) {
-  res.json({ data: toAdminOrderDto(await findOrderOrThrow(req.params.id)) })
+  res.json({ data: await toAdminOrderDto(await findOrderOrThrow(req.params.id)) })
 }
 
 /** Confirms payment manually (Zelle, or a BEP20 payment the system couldn't verify). */
@@ -169,7 +183,7 @@ export async function approveOrder(req, res) {
   const completed = await completeOrder(req.params.id, { by: 'admin', adminId: req.admin._id })
   if (!completed) throw new ApiError(409, 'Only open orders can be approved')
   describeAudit(req, { investor: investorOf(await User.findById(completed.user).select('fullName referralCode')), record: orderRecord(completed), description: `Payment confirmed: ${fromCents(completed.amountCents)} USDT, ${completed.shares} Class ${completed.shareType} shares` })
-  res.json({ data: toAdminOrderDto(await findOrderOrThrow(req.params.id)) })
+  res.json({ data: await toAdminOrderDto(await findOrderOrThrow(req.params.id)) })
 }
 
 export async function rejectOrder(req, res) {
@@ -181,7 +195,7 @@ export async function rejectOrder(req, res) {
   )
   if (!order) throw new ApiError(409, 'Only open orders can be rejected')
   describeAudit(req, { investor: investorOf(await User.findById(order.user).select('fullName referralCode')), record: orderRecord(order) })
-  res.json({ data: toAdminOrderDto(await findOrderOrThrow(order._id)) })
+  res.json({ data: await toAdminOrderDto(await findOrderOrThrow(order._id)) })
 }
 
 export async function uploadCertificate(req, res) {
@@ -202,7 +216,7 @@ export async function uploadCertificate(req, res) {
   await order.save()
   if (previous) removeFile(env.certificates.dir, previous)
 
-  res.json({ data: toAdminOrderDto(order) })
+  res.json({ data: await toAdminOrderDto(order) })
 }
 
 /** Removes the certificate file so the admin can upload a fresh one. */
@@ -217,7 +231,7 @@ export async function revokeCertificate(req, res) {
   await order.save()
   removeFile(env.certificates.dir, previous)
 
-  res.json({ data: toAdminOrderDto(order) })
+  res.json({ data: await toAdminOrderDto(order) })
 }
 
 export async function updateOrderNote(req, res) {
@@ -226,21 +240,28 @@ export async function updateOrderNote(req, res) {
   describeAudit(req, { investor: investorOf(order.user), record: orderRecord(order), description: 'Edited internal note' })
   order.internalNote = req.body.note
   await order.save()
-  res.json({ data: toAdminOrderDto(order) })
+  res.json({ data: await toAdminOrderDto(order) })
 }
 
-/** Deletes a share-conversion order (the only kind that can be deleted), unless a referral commission was paid for it. */
+/** Deletes an order an admin created by hand (share conversion or manual payment), unless a referral commission was paid for it. */
 export async function deleteOrder(req, res) {
   describeAudit(req, { record: { type: 'order', id: req.params.id } })
   const order = await findOrderOrThrow(req.params.id)
-  describeAudit(req, { investor: investorOf(order.user), record: orderRecord(order), description: `Deleted conversion order ${order.orderCode} (${order.status}): ${fromCents(order.amountCents)} USDT, ${order.shares} Class ${order.shareType} shares` })
-  if (order.manual?.kind !== 'convert') throw new ApiError(409, 'Only share conversion orders can be deleted')
-  if (await WalletTransaction.exists({ order: order._id })) {
+  const manual = order.manual
+  const kind = manual?.kind === 'convert' ? 'conversion' : 'manual'
+  const commission = await WalletTransaction.findOne({ order: order._id })
+  const creator = manual?.createdBy ? (await Admin.findById(manual.createdBy).select('fullName'))?.fullName ?? 'deleted admin' : null
+  const what = `${kind} order ${order.orderCode}${creator ? ` created by ${creator}` : ''} (${order.status}): ${fromCents(order.amountCents)} USDT, ${order.shares} Class ${order.shareType} shares${manual?.reference ? `, reference ${manual.reference}` : ''}${order.txHash ? `, tx ${order.txHash}` : ''}`
+  describeAudit(req, { investor: investorOf(order.user), record: orderRecord(order) })
+  if (!manual?.createdBy) throw new ApiError(409, 'Only orders created by an admin can be deleted')
+  if (commission) {
+    describeAudit(req, { description: `Blocked deleting ${what}: referral commission of ${fromCents(commission.amountCents)} USDT (${commission.status}) was already credited` })
     throw new ApiError(409, 'A referral commission was paid for this order, so it cannot be deleted')
   }
 
   await Order.deleteOne({ _id: order._id })
   if (order.certificate?.filename) removeFile(env.certificates.dir, order.certificate.filename)
+  describeAudit(req, { description: `Deleted ${what}; no referral commission was linked${order.certificate?.filename ? '; certificate file removed' : ''}` })
   res.json({ data: { id: String(order._id) } })
 }
 

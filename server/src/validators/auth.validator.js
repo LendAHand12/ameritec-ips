@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { getCountries } from 'libphonenumber-js/max'
 import { DOCUMENT_TYPES } from '../models/User.js'
-import { normalizeEmail, normalizeFullName, normalizeReferralCode } from '../utils/normalize.js'
+import { formatFullName, normalizeEmail, normalizeReferralCode } from '../utils/normalize.js'
 
 const COUNTRIES = new Set(getCountries())
 
@@ -36,7 +36,7 @@ export const accountInfoSchema = z
   .object({
     fullName: z
       .string({ error: 'Full name is required' })
-      .transform(normalizeFullName)
+      .transform(formatFullName)
       .pipe(z.string().min(2, 'Full name is too short').max(100, 'Full name is too long')),
     email: emailSchema,
     phoneCountry: phoneCountrySchema,
