@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useLocation, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom'
+import { useNavigate, useOutletContext, useSearchParams } from 'react-router-dom'
 import { CheckIcon, IdCardIcon, MailWarningIcon, PencilIcon, ScanFaceIcon, SearchIcon, ShieldCheckIcon, UsersIcon, XCircleIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -8,7 +8,6 @@ import { Spinner } from '@/components/ui/spinner'
 import FilterSelect from '@/components/admin/FilterSelect'
 import ExportButton from '@/components/admin/ExportButton'
 import Pagination from '@/components/admin/Pagination'
-import UserReviewDialog from '@/components/admin/UserReviewDialog'
 import UserLink from '@/components/admin/UserLink'
 import { useAdminAuth } from '@/hooks/useAdminAuth'
 import StatusBadge from '@/components/dashboard/StatusBadge'
@@ -54,12 +53,10 @@ function useDebounced(value, delay = 300) {
 }
 
 export default function AdminUsersPage() {
-  const { stats, refreshStats } = useOutletContext()
+  const { stats } = useOutletContext()
   const { can } = useAdminAuth()
   const canManage = can('users:manage')
   const navigate = useNavigate()
-  const { id: profileId } = useParams()
-  const { search: urlSearch, state: navState } = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
   const filters = Object.fromEntries(FILTER_KEYS.map((k) => [k, searchParams.get(k) ?? '']))
   const page = Number(searchParams.get('page')) || 1
@@ -67,9 +64,6 @@ export default function AdminUsersPage() {
   const [search, setSearch] = useState(filters.q)
   const debouncedSearch = useDebounced(search.trim())
   const [selected, setSelected] = useState(() => new Set())
-  // The open profile lives in the URL (/admin/users/:id) so it can be linked to and shared
-  const reviewId = profileId ?? null
-  const [reloadKey, setReloadKey] = useState(0)
   const [exporting, setExporting] = useState(false)
 
   /** Updates URL params; any filter change goes back to page 1 and clears the selection. */
@@ -97,7 +91,7 @@ export default function AdminUsersPage() {
     () => Object.fromEntries(Object.entries({ ...filters, page, limit: PAGE_SIZE }).filter(([, v]) => v !== '')),
     [searchParams.toString(), page], // eslint-disable-line react-hooks/exhaustive-deps
   )
-  const { data, loading, error } = useAsync(() => listUsers(query), [query, reloadKey])
+  const { data, loading, error } = useAsync(() => listUsers(query), [query])
   const users = data?.data ?? []
   const pagination = data?.pagination
 
@@ -134,12 +128,8 @@ export default function AdminUsersPage() {
   }
   const hasFilters = FILTER_KEYS.some((k) => filters[k])
 
-  const onReviewChanged = useCallback(() => {
-    setReloadKey((k) => k + 1)
-    refreshStats()
-  }, [refreshStats])
-  const openReview = (id, edit = false) => navigate(`/admin/users/${id}${urlSearch}`, { state: edit ? { edit: true } : undefined })
-  const closeReview = useCallback(() => navigate(`/admin/users${urlSearch}`, { replace: true }), [navigate, urlSearch])
+  // A user has their own page (/admin/users/:id); Edit opens it with the contact details already editable
+  const openReview = (id, edit = false) => navigate(`/admin/users/${id}`, { state: edit ? { edit: true } : undefined })
 
   const from = pagination ? (pagination.page - 1) * pagination.limit + 1 : 0
   const to = pagination ? Math.min(pagination.page * pagination.limit, pagination.total) : 0
@@ -379,8 +369,6 @@ export default function AdminUsersPage() {
           )}
         </div>
       </section>
-
-      <UserReviewDialog userId={reviewId} onClose={closeReview} onChanged={onReviewChanged} startEditing={!!navState?.edit} />
     </>
   )
 }

@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useMemo, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { BanknoteIcon, ClockIcon, CoinsIcon, CopyIcon, ExternalLinkIcon, SearchIcon, UsersIcon, WalletIcon } from 'lucide-react'
 import { toast } from 'sonner'
@@ -11,7 +11,6 @@ import { Textarea } from '@/components/ui/textarea'
 import ExportButton from '@/components/admin/ExportButton'
 import FilterSelect from '@/components/admin/FilterSelect'
 import Pagination from '@/components/admin/Pagination'
-import UserReviewDialog from '@/components/admin/UserReviewDialog'
 import SegmentedControl from '@/components/dashboard/SegmentedControl'
 import { ShareSwatch } from '@/components/dashboard/ShareMarker'
 import StatusBadge from '@/components/dashboard/StatusBadge'
@@ -22,6 +21,7 @@ import { KYC_STATUS } from '@/lib/adminUsers'
 import { formatInt, formatPercent, formatShortDate, formatUsdt, formatShares, formatDateTime24 } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { bscscanTxUrl } from '@/lib/orders'
+import { COMMISSION_STATUS, WITHDRAWAL_STATUS, shortAddress } from '@/lib/referrals'
 import { exportAdminCommissions, getReferralSummary, listReferralCommissions, listReferrers, listWithdrawals, markWithdrawalPaid, rejectWithdrawal } from '@/services/admin.service'
 import UserLink from '@/components/admin/UserLink'
 
@@ -36,18 +36,6 @@ const TABS = [
   { value: 'referrers', label: 'Referrers' },
   { value: 'withdrawals', label: 'Withdrawals' },
 ]
-const COMMISSION_STATUS = {
-  available: { label: 'Available', tone: 'success' },
-  pending: { label: 'Pending KYC', tone: 'warning' },
-}
-
-const WITHDRAWAL_STATUS = {
-  pending: { label: 'Awaiting payment', tone: 'warning' },
-  paid: { label: 'Paid', tone: 'success' },
-  rejected: { label: 'Rejected', tone: 'danger' },
-}
-const shortAddress = (a = '') => `${a.slice(0, 8)}…${a.slice(-6)}`
-
 /** Mark a withdrawal as paid once the USDT has been sent; the tx hash is optional but recommended. */
 function PaidDialog({ withdrawal, onClose, onDone }) {
   const [txHash, setTxHash] = useState('')
@@ -208,7 +196,7 @@ export default function AdminReferralsPage() {
   const q = useDebounced(search.trim())
   const [status, setStatus] = useState('')
   const [page, setPage] = useState(1)
-  const [reviewId, setReviewId] = useState(null)
+  const navigate = useNavigate()
   const [settling, setSettling] = useState(null) // { type: 'paid' | 'reject', withdrawal }
   const canManage = can('referrals:manage')
   const [reloadKey, setReloadKey] = useState(0)
@@ -246,12 +234,10 @@ export default function AdminReferralsPage() {
     setStatus('')
     setSearch('')
   }
-  const closeReview = useCallback(() => setReviewId(null), [])
   const onSettled = () => {
     setSettling(null)
     setReloadKey((k) => k + 1)
   }
-  const onChanged = useCallback(() => setReloadKey((k) => k + 1), [])
 
   const chart = (summary?.series ?? []).map((p) => ({ ...p, label: formatShortDate(`${p.date}T12:00:00`) }))
   const change = summary?.range.changePct
@@ -524,7 +510,7 @@ export default function AdminReferralsPage() {
                       <td className={`${td} text-title font-bold tabular-nums`}>{formatUsdt(r.total)} USDT</td>
                       <td className={td}>
                         {canOpenUser ? (
-                          <Button variant="outline" className="h-[35px] rounded-lg px-[11.25px] text-title font-bold" onClick={() => setReviewId(r.id)}>
+                          <Button variant="outline" className="h-[35px] rounded-lg px-[11.25px] text-title font-bold" onClick={() => navigate(`/admin/users/${r.id}`)}>
                             View
                           </Button>
                         ) : (
@@ -622,7 +608,6 @@ export default function AdminReferralsPage() {
         </div>
       </section>
 
-      <UserReviewDialog userId={reviewId} onClose={closeReview} onChanged={onChanged} />
       {settling?.type === 'paid' && <PaidDialog withdrawal={settling.withdrawal} onClose={() => setSettling(null)} onDone={onSettled} />}
       {settling?.type === 'reject' && <RejectDialog withdrawal={settling.withdrawal} onClose={() => setSettling(null)} onDone={onSettled} />}
     </>

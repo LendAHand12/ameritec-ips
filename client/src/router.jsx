@@ -31,6 +31,7 @@ import AdminProtectedRoute from '@/components/routes/AdminProtectedRoute'
 import AdminLoginPage from '@/pages/admin/AdminLoginPage'
 import AdminOverviewPage from '@/pages/admin/AdminOverviewPage'
 import AdminUsersPage from '@/pages/admin/AdminUsersPage'
+import AdminUserDetailPage from '@/pages/admin/AdminUserDetailPage'
 import AdminTransactionsPage from '@/pages/admin/AdminTransactionsPage'
 import AdminParametersPage from '@/pages/admin/AdminParametersPage'
 import AdminSupportPage from '@/pages/admin/AdminSupportPage'
@@ -107,7 +108,10 @@ const router = createBrowserRouter([
                   },
                   {
                     element: <AdminPermissionRoute permission="users:view" />,
-                    children: [{ path: 'users/:id?', element: <AdminUsersPage />, handle: { title: 'Users & KYC' } }],
+                    children: [
+                      { path: 'users', element: <AdminUsersPage />, handle: { title: 'Users & KYC' } },
+                      { path: 'users/:id', element: <AdminUserDetailPage />, handle: { title: 'Users & KYC' } },
+                    ],
                   },
                   {
                     element: <AdminPermissionRoute permission="orders:view" />,

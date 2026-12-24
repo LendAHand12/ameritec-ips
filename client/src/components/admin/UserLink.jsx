@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { useAdminAuth } from '@/hooks/useAdminAuth'
 import { cn } from '@/lib/utils'
 
-/** Path of a user's profile in the admin portal (opens their detail popup on the Users page). */
+/** Path of a user's profile in the admin portal (their own page: details, transactions, commissions, withdrawals). */
 const userProfilePath = (id) => `/admin/users/${id}`
 
 /**
