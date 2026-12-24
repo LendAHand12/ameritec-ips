@@ -9,7 +9,7 @@ import { listWithdrawals } from '@/services/admin.service'
 
 const STATUS_OPTIONS = Object.entries(WITHDRAWAL_STATUS).map(([value, s]) => ({ value, label: s.label }))
 
-/** This user's commission withdrawal requests. Paying or rejecting one is done on the Referral & Commission page. */
+/** This user's commission withdrawal requests. Paying or rejecting one is done on the Withdrawals page. */
 export default function UserWithdrawalsTab({ userId }) {
   return (
     <UserHistoryTable

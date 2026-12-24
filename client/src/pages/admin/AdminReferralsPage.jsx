@@ -20,9 +20,8 @@ import { useDebounced } from '@/hooks/useDebounced'
 import { KYC_STATUS } from '@/lib/adminUsers'
 import { formatInt, formatPercent, formatShortDate, formatUsdt, formatShares, formatDateTime24 } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { bscscanTxUrl } from '@/lib/orders'
-import { COMMISSION_STATUS, WITHDRAWAL_STATUS, shortAddress } from '@/lib/referrals'
-import { exportAdminCommissions, getReferralSummary, listReferralCommissions, listReferrers, listWithdrawals, markWithdrawalPaid, rejectWithdrawal } from '@/services/admin.service'
+import { COMMISSION_STATUS } from '@/lib/referrals'
+import { exportAdminCommissions, getReferralSummary, listReferralCommissions, listReferrers } from '@/services/admin.service'
 import UserLink from '@/components/admin/UserLink'
 
 const PAGE_SIZE = 10
@@ -34,124 +33,7 @@ const RANGES = [
 const TABS = [
   { value: 'commissions', label: 'Commission Ledger' },
   { value: 'referrers', label: 'Referrers' },
-  { value: 'withdrawals', label: 'Withdrawals' },
 ]
-/** Mark a withdrawal as paid once the USDT has been sent; the tx hash is optional but recommended. */
-function PaidDialog({ withdrawal, onClose, onDone }) {
-  const [txHash, setTxHash] = useState('')
-  const [error, setError] = useState('')
-  const [saving, setSaving] = useState(false)
-  const submit = async (e) => {
-    e.preventDefault()
-    setSaving(true)
-    try {
-      await markWithdrawalPaid(withdrawal.id, txHash.trim())
-      toast.success(`${withdrawal.code} marked as paid`)
-      onDone()
-    } catch (err) {
-      setError(err.details?.txHash ?? err.message)
-    } finally {
-      setSaving(false)
-    }
-  }
-  return (
-    <Dialog open onOpenChange={(o) => !o && !saving && onClose()}>
-      <DialogContent className="sm:max-w-md">
-        <form onSubmit={submit} noValidate className="space-y-4">
-          <DialogHeader>
-            <DialogTitle className="text-subheading font-bold">Mark {withdrawal.code} as paid</DialogTitle>
-            <DialogDescription>Only confirm after you have sent the USDT. The user sees it as paid.</DialogDescription>
-          </DialogHeader>
-          <div className="rounded-lg border bg-muted/50 p-3 text-caption">
-            <p className="text-muted-foreground">Send exactly</p>
-            <p className="text-subheading font-bold tabular-nums">{formatUsdt(withdrawal.amount)} USDT</p>
-            <p className="pt-1 text-muted-foreground">to ({'BNB Smart Chain'})</p>
-            <p className="flex items-start gap-2 font-mono font-semibold break-all">
-              {withdrawal.address}
-              <button type="button" aria-label="Copy address" className="mt-0.5 shrink-0 text-primary" onClick={() => navigator.clipboard.writeText(withdrawal.address).then(() => toast.success('Address copied'))}>
-                <CopyIcon className="size-3.5" />
-              </button>
-            </p>
-          </div>
-          <div className="space-y-1.5">
-            <label htmlFor="paid-tx" className="text-caption font-semibold">
-              Transaction hash <span className="font-normal text-muted-foreground">(optional)</span>
-            </label>
-            <Input
-              id="paid-tx"
-              value={txHash}
-              onChange={(e) => {
-                setTxHash(e.target.value)
-                setError('')
-              }}
-              placeholder="0x…"
-              spellCheck={false}
-              className="font-mono text-sm"
-              aria-invalid={!!error}
-            />
-            {error && <p className="text-sm text-destructive">{error}</p>}
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={saving}>
-              {saving && <Spinner />}
-              Confirm paid
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-/** Declining a withdrawal returns the amount to the user's available balance immediately. */
-function RejectDialog({ withdrawal, onClose, onDone }) {
-  const [reason, setReason] = useState('')
-  const [saving, setSaving] = useState(false)
-  const submit = async (e) => {
-    e.preventDefault()
-    setSaving(true)
-    try {
-      await rejectWithdrawal(withdrawal.id, reason.trim())
-      toast.success(`${withdrawal.code} rejected — amount returned to the user`)
-      onDone()
-    } catch (err) {
-      toast.error(err.details?.reason ?? err.message)
-    } finally {
-      setSaving(false)
-    }
-  }
-  return (
-    <Dialog open onOpenChange={(o) => !o && !saving && onClose()}>
-      <DialogContent className="sm:max-w-md">
-        <form onSubmit={submit} noValidate className="space-y-4">
-          <DialogHeader>
-            <DialogTitle className="text-subheading font-bold">Reject {withdrawal.code}</DialogTitle>
-            <DialogDescription>{formatUsdt(withdrawal.amount)} USDT goes straight back to {withdrawal.user?.fullName}’s available balance.</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-1.5">
-            <label htmlFor="reject-reason" className="text-caption font-semibold">
-              Reason (shown to the user)
-            </label>
-            <Textarea id="reject-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} autoFocus />
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="destructive" disabled={saving || !reason.trim()}>
-              {saving && <Spinner />}
-              Reject withdrawal
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
 const card = 'rounded-[11.25px] border bg-card shadow-[0_1.25px_1.25px_rgb(0_0_0/0.04)]'
 const th = 'border-y border-divider bg-muted px-2.5 py-[11.25px] text-left text-caption font-semibold whitespace-nowrap text-muted-foreground'
 const td = 'border-b border-divider px-2.5 py-[11.25px] whitespace-nowrap'
@@ -197,18 +79,15 @@ export default function AdminReferralsPage() {
   const [status, setStatus] = useState('')
   const [page, setPage] = useState(1)
   const navigate = useNavigate()
-  const [settling, setSettling] = useState(null) // { type: 'paid' | 'reject', withdrawal }
-  const canManage = can('referrals:manage')
-  const [reloadKey, setReloadKey] = useState(0)
 
-  const { data: summary } = useAsync(() => getReferralSummary({ range }).then((r) => r.data), [range, reloadKey])
+  const { data: summary } = useAsync(() => getReferralSummary({ range }).then((r) => r.data), [range])
   const query = useMemo(
     () => Object.fromEntries(Object.entries({ q, status: tab === 'referrers' ? '' : status, page, limit: PAGE_SIZE }).filter(([, v]) => v !== '')),
     [q, status, page, tab],
   )
   const { data: loaded, loading } = useAsync(
-    () => (tab === 'commissions' ? listReferralCommissions(query) : tab === 'withdrawals' ? listWithdrawals(query) : listReferrers(query)).then((res) => ({ ...res, tab })),
-    [tab, query, reloadKey],
+    () => (tab === 'commissions' ? listReferralCommissions(query) : listReferrers(query)).then((res) => ({ ...res, tab })),
+    [tab, query],
   )
   // useAsync keeps the previous result while reloading: never draw one tab's rows in the other tab's table
   const data = loaded?.tab === tab ? loaded : null
@@ -234,10 +113,6 @@ export default function AdminReferralsPage() {
     setStatus('')
     setSearch('')
   }
-  const onSettled = () => {
-    setSettling(null)
-    setReloadKey((k) => k + 1)
-  }
 
   const chart = (summary?.series ?? []).map((p) => ({ ...p, label: formatShortDate(`${p.date}T12:00:00`) }))
   const change = summary?.range.changePct
@@ -258,10 +133,7 @@ export default function AdminReferralsPage() {
       {summary?.withdrawals.pendingCount > 0 && (
         <button
           type="button"
-          onClick={() => {
-            changeTab('withdrawals')
-            setStatus('pending')
-          }}
+          onClick={() => navigate('/admin/withdrawals')}
           className="mt-[18.75px] flex w-full flex-wrap items-center gap-3 rounded-lg border border-warning/30 bg-warning-soft px-4 py-3 text-left transition-colors hover:border-warning/60"
         >
           <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-card text-warning">
@@ -382,7 +254,7 @@ export default function AdminReferralsPage() {
                 setSearch(e.target.value)
                 setPage(1)
               }}
-              placeholder={tab === 'commissions' ? 'Name, referral code, order' : tab === 'withdrawals' ? 'Name, code or wallet' : 'Name or referral code'}
+              placeholder={tab === 'commissions' ? 'Name, referral code, order' : 'Name or referral code'}
               className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-subtle"
               aria-label="Search"
             />
@@ -392,7 +264,7 @@ export default function AdminReferralsPage() {
               <FilterSelect
                 label="Status"
                 allLabel="All Statuses"
-                options={Object.entries(tab === 'withdrawals' ? WITHDRAWAL_STATUS : COMMISSION_STATUS).map(([value, s]) => ({ value, label: s.label }))}
+                options={Object.entries(COMMISSION_STATUS).map(([value, s]) => ({ value, label: s.label }))}
                 value={status}
                 onChange={(v) => {
                   setStatus(v)
@@ -523,93 +395,22 @@ export default function AdminReferralsPage() {
               </tbody>
             </table>
           )}
-          {tab === 'withdrawals' && (
-            <table className="w-full min-w-[1000px] border-collapse">
-              <thead>
-                <tr>
-                  <th className={`${th} pl-5`}>Request</th>
-                  <th className={th}>User</th>
-                  <th className={th}>Amount</th>
-                  <th className={th}>Wallet (BEP20)</th>
-                  <th className={th}>Status</th>
-                  <th className={th}>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((w) => {
-                  const s = WITHDRAWAL_STATUS[w.status]
-                  return (
-                    <tr key={w.id} className="transition-colors hover:bg-muted/40">
-                      <td className={`${td} pl-5`}>
-                        <p className="text-title font-semibold">{w.code}</p>
-                        <p className="text-caption text-muted-foreground">{formatDateTime24(w.date)}</p>
-                      </td>
-                      <td className={td}>
-                        <PersonCell person={w.user} />
-                      </td>
-                      <td className={`${td} text-title font-bold tabular-nums`}>{formatUsdt(w.amount)} USDT</td>
-                      <td className={td}>
-                        <span className="flex items-center gap-2 font-mono text-caption">
-                          {shortAddress(w.address)}
-                          <button
-                            type="button"
-                            aria-label="Copy wallet address"
-                            className="text-primary"
-                            onClick={() => navigator.clipboard.writeText(w.address).then(() => toast.success('Address copied'))}
-                          >
-                            <CopyIcon className="size-3.5" />
-                          </button>
-                        </span>
-                      </td>
-                      <td className={td}>
-                        <StatusBadge tone={s.tone} icon={false}>
-                          {s.label}
-                        </StatusBadge>
-                        {w.txHash && (
-                          <a href={bscscanTxUrl(w.txHash)} target="_blank" rel="noreferrer" className="mt-1 flex items-center gap-1 text-caption font-semibold text-primary hover:underline">
-                            tx <ExternalLinkIcon className="size-3" />
-                          </a>
-                        )}
-                        {w.status === 'rejected' && w.rejectionReason && <p className="max-w-[200px] truncate pt-1 text-caption text-muted-foreground">{w.rejectionReason}</p>}
-                      </td>
-                      <td className={td}>
-                        {w.status === 'pending' && canManage ? (
-                          <span className="flex gap-2">
-                            <Button className="h-[35px] rounded-lg px-[11.25px] text-title font-bold" onClick={() => setSettling({ type: 'paid', withdrawal: w })}>
-                              Mark paid
-                            </Button>
-                            <Button variant="outline" className="h-[35px] rounded-lg px-[11.25px] text-title font-bold text-destructive" onClick={() => setSettling({ type: 'reject', withdrawal: w })}>
-                              Reject
-                            </Button>
-                          </span>
-                        ) : (
-                          <span className="text-subtle">{w.processedAt ? formatDateTime24(w.processedAt) : '—'}</span>
-                        )}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          )}
           {!data && <Spinner className="mx-auto my-16 size-6 text-muted-foreground" />}
           {data && !rows.length && (
             <p className="py-12 text-center text-title text-muted-foreground">
-              {tab === 'commissions' ? 'No commissions match your filters.' : tab === 'withdrawals' ? 'No withdrawal requests yet.' : 'No referrers match your search.'}
+              {tab === 'commissions' ? 'No commissions match your filters.' : 'No referrers match your search.'}
             </p>
           )}
         </div>
 
         <div className="flex min-h-[60px] flex-wrap items-center justify-between gap-3 px-5 py-3">
           <p className="text-title text-muted-foreground">
-            {pagination?.total ? `${formatInt(pagination.total)} ${tab === 'commissions' ? 'commissions' : tab === 'withdrawals' ? 'withdrawals' : 'referrers'}` : ''}
+            {pagination?.total ? `${formatInt(pagination.total)} ${tab === 'commissions' ? 'commissions' : 'referrers'}` : ''}
           </p>
           {pagination && <Pagination page={pagination.page} totalPages={pagination.totalPages} onChange={setPage} />}
         </div>
       </section>
 
-      {settling?.type === 'paid' && <PaidDialog withdrawal={settling.withdrawal} onClose={() => setSettling(null)} onDone={onSettled} />}
-      {settling?.type === 'reject' && <RejectDialog withdrawal={settling.withdrawal} onClose={() => setSettling(null)} onDone={onSettled} />}
     </>
   )
 }

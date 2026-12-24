@@ -283,7 +283,8 @@ export async function listWithdrawals(req, res) {
   const match = { ...(status && { status }), ...(userId && { user: new mongoose.Types.ObjectId(userId) }) }
   const pipeline = [
     { $match: match },
-    { $sort: { createdAt: -1 } },
+    // The to-pay queue is worked oldest first
+    { $sort: { createdAt: status === 'pending' ? 1 : -1 } },
     { $lookup: { from: 'users', localField: 'user', foreignField: '_id', as: 'user', pipeline: [{ $project: { fullName: 1, referralCode: 1 } }] } },
     { $unwind: { path: '$user', preserveNullAndEmptyArrays: true } },
   ]
@@ -291,9 +292,20 @@ export async function listWithdrawals(req, res) {
     const rx = { $regex: escapeRegex(q), $options: 'i' }
     pipeline.push({ $match: { $or: [{ code: rx }, { address: rx }, { 'user.fullName': rx }, { 'user.referralCode': rx }] } })
   }
-  const [result] = await Withdrawal.aggregate([...pipeline, { $facet: { items: [{ $skip: (page - 1) * limit }, { $limit: limit }], total: [{ $count: 'n' }] } }])
+  const [[result], byStatus] = await Promise.all([
+    Withdrawal.aggregate([...pipeline, { $facet: { items: [{ $skip: (page - 1) * limit }, { $limit: limit }], total: [{ $count: 'n' }] } }]),
+    // Per-status counts for the page's tabs and tiles (all requests, whatever the current filter)
+    Withdrawal.aggregate([{ $match: userId ? { user: new mongoose.Types.ObjectId(userId) } : {} }, { $group: { _id: '$status', count: { $sum: 1 }, cents: { $sum: '$amountCents' }, oldestAt: { $min: '$createdAt' } } }]),
+  ])
   const total = result.total[0]?.n ?? 0
-  res.json({ data: result.items.map(toWithdrawalDto), pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } })
+  const totals = Object.fromEntries(Object.values(WITHDRAWAL_STATUS).map((st) => {
+    const row = byStatus.find((r) => r._id === st)
+    return [st, { count: row?.count ?? 0, amount: fromCents(row?.cents ?? 0), oldestAt: row?.oldestAt ?? null }]
+  }))
+  res.json({ data: result.items.map(toWithdrawalDto), pagination: { page, limit, total, totalPages: Math.ceil(total / limit) }, totals,
+    // What the admin's wallet needs to send the payout (same token and network customers pay with)
+    chain: { id: 56, name: 'BNB Smart Chain', contract: env.bsc.usdtContract, decimals: 18 },
+  })
 }
 
 async function settle(req, res, patch, description) {
@@ -313,7 +325,7 @@ async function settle(req, res, patch, description) {
   res.json({ data: toWithdrawalDto(withdrawal) })
 }
 
-/** The admin has sent the USDT. */
+/** The admin has sent the USDT (by hand, or from their connected wallet): the request is marked paid with the transaction hash. */
 export const markWithdrawalPaid = (req, res) =>
   settle(req, res, { status: WITHDRAWAL_STATUS.PAID, txHash: req.body.txHash }, (w) => `Paid ${fromCents(w.amountCents)} USDT to ${w.address}${w.txHash ? ` (tx ${w.txHash})` : ''}`)
 

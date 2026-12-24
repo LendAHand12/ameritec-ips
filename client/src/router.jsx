@@ -26,6 +26,7 @@ import AdminLayout from '@/layouts/AdminLayout'
 import AdminGuestRoute from '@/components/routes/AdminGuestRoute'
 import AdminPermissionRoute from '@/components/routes/AdminPermissionRoute'
 import AdminReferralsPage from '@/pages/admin/AdminReferralsPage'
+import AdminWithdrawalsPage from '@/pages/admin/AdminWithdrawalsPage'
 import AdminSettingsPage from '@/pages/admin/AdminSettingsPage'
 import AdminProtectedRoute from '@/components/routes/AdminProtectedRoute'
 import AdminLoginPage from '@/pages/admin/AdminLoginPage'
@@ -119,7 +120,10 @@ const router = createBrowserRouter([
                   },
                   {
                     element: <AdminPermissionRoute permission="referrals:view" />,
-                    children: [{ path: 'referrals', element: <AdminReferralsPage />, handle: { title: 'Referral & Commission' } }],
+                    children: [
+                      { path: 'referrals', element: <AdminReferralsPage />, handle: { title: 'Referral & Commission' } },
+                      { path: 'withdrawals', element: <AdminWithdrawalsPage />, handle: { title: 'Withdrawals' } },
+                    ],
                   },
                   {
                     element: <AdminPermissionRoute permission="parameters:view" />,

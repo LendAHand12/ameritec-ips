@@ -5,6 +5,7 @@ import {
   ArrowRightLeftIcon,
   BellIcon,
   MegaphoneIcon,
+  BanknoteIcon,
   BookOpenIcon,
   ChevronDownIcon,
   LayoutGridIcon,
@@ -30,13 +31,14 @@ import Logo from '@/components/brand/Logo'
 import { useAdminAuth } from '@/hooks/useAdminAuth'
 import { formatInt } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { getOrderStats, getSupportStats, getUserStats } from '@/services/admin.service'
+import { getOrderStats, getSupportStats, getUserStats, listWithdrawals } from '@/services/admin.service'
 
 const ADMIN_NAV = [
   { to: '/admin', label: 'Overview', icon: LayoutGridIcon, end: true, perm: 'overview:view' },
   { to: '/admin/users', label: 'Users & KYC', icon: UsersIcon, badge: 'photosPending', perm: 'users:view' },
   { to: '/admin/transactions', label: 'Transactions', icon: ArrowRightLeftIcon, badge: 'ordersPending', perm: 'orders:view' },
   { to: '/admin/referrals', label: 'Referral & Commission', icon: UsersIcon, perm: 'referrals:view' },
+  { to: '/admin/withdrawals', label: 'Withdrawals', icon: BanknoteIcon, badge: 'withdrawalsPending', perm: 'referrals:view' },
   { to: '/admin/parameters', label: 'Operational Parameters', icon: SlidersHorizontalIcon, perm: 'parameters:view' },
   { to: '/admin/support', label: 'Support', icon: LifeBuoyIcon, badge: 'supportPending', perm: 'support:view' },
   { to: '/admin/notifications', label: 'Notifications', icon: MegaphoneIcon, perm: 'notifications:view' },
@@ -143,6 +145,7 @@ export default function AdminLayout() {
         can('users:view') ? getUserStats().then((r) => r.data) : {},
         can('orders:view') ? getOrderStats().then((r) => ({ ordersPending: r.data.pendingReview })) : {},
         can('support:view') ? getSupportStats().then((r) => ({ supportPending: r.needsAttention })) : {},
+        can('referrals:view') ? listWithdrawals({ page: 1, limit: 1, status: 'pending' }).then((r) => ({ withdrawalsPending: r.totals.pending.count })) : {},
       ])
         .then((parts) => setStats(Object.assign({}, ...parts)))
         .catch(() => {}),

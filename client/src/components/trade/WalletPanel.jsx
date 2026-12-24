@@ -102,6 +102,10 @@ export default function WalletPanel({
   busy,
   error,
   sentHash,
+  // Wording for other uses of the panel (e.g. an admin paying a withdrawal); the defaults are the purchase flow's
+  finishingTitle = 'Completing your purchase…',
+  finishingText = 'Your payment was sent. We’re finalising your order — this only takes a moment.',
+  submitLabel = 'Submit my payment',
   onConnect,
   onChange,
   onDisconnect,
@@ -153,13 +157,13 @@ export default function WalletPanel({
                 <Spinner className="size-7" />
               </span>
             </span>
-            <h3 className="mt-4 text-subheading font-bold">{busy === 'signing' ? `Sign in ${walletName}` : busy === 'sending' ? `Confirm in ${walletName}` : 'Completing your purchase…'}</h3>
+            <h3 className="mt-4 text-subheading font-bold">{busy === 'signing' ? `Sign in ${walletName}` : busy === 'sending' ? `Confirm in ${walletName}` : finishingTitle}</h3>
             <p className="mt-1.5 max-w-sm text-caption text-muted-foreground">
               {busy === 'signing'
                 ? 'Sign the message in your wallet to confirm this is your wallet. No funds move in this step. Don’t close this page.'
                 : busy === 'sending'
                 ? `Approve the transfer of ${formatUsdt(amount)} USDT in your wallet. Don’t close this page.`
-                : 'Your payment was sent. We’re finalising your order — this only takes a moment.'}
+                : finishingText}
             </p>
           </div>
         )}
@@ -231,7 +235,7 @@ export default function WalletPanel({
 
             <Button type="button" size="xl" className="w-full shadow-brand" onClick={onPay} disabled={insufficient}>
               <LockKeyholeIcon />
-              {sentHash ? 'Submit my payment' : `Pay ${formatUsdt(amount)} USDT`}
+              {sentHash ? submitLabel : `Pay ${formatUsdt(amount)} USDT`}
             </Button>
             {sentHash && (
               <p className="text-center text-caption text-muted-foreground">
