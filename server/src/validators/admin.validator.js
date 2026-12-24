@@ -35,6 +35,11 @@ export const exportUsersQuerySchema = userFiltersSchema.extend({
     .pipe(z.array(z.string().regex(/^[a-f\d]{24}$/i)).max(1000).optional()),
 })
 
+export const dailyReportQuerySchema = z.object({
+  date: z.iso.date(),
+  refresh: z.enum(['1', 'true']).optional(),
+})
+
 export const overviewQuerySchema = z
   .object({
     range: z.enum(['today', '7', '30', 'custom']).default('30'),

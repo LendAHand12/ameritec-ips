@@ -50,6 +50,7 @@ import {
   deleteFaceSchema,
   rejectIdentitySchema,
   lockUserSchema,
+  dailyReportQuerySchema,
   overviewQuerySchema,
   rejectUserSchema,
 } from '../validators/admin.validator.js'
@@ -89,6 +90,7 @@ router.delete('/admins/:id', requireSuperAdmin, act('admin.delete'), adminAdmins
 router.patch('/admins/:id/password', requireSuperAdmin, act('admin.password_reset'), validate(resetAdminPasswordSchema), adminAdmins.resetAdminPassword)
 
 router.get('/overview', requirePermission('overview:view'), validate(overviewQuerySchema, 'query'), adminOverview.getOverview)
+router.get('/overview/daily', requirePermission('overview:view'), validate(dailyReportQuerySchema, 'query'), adminOverview.getDailyReport)
 
 // Referral & commission (read-only)
 router.post('/users/:id/balance-adjustment', requirePermission('referrals:manage'), act('wallet.adjust'), sealed(), validate(adjustBalanceSchema), adminReferrals.adjustBalance)

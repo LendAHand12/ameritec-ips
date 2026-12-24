@@ -1,9 +1,12 @@
+import ApiError from '../utils/ApiError.js'
+import DailyReport from '../models/DailyReport.js'
 import Order, { ORDER_STATUS } from '../models/Order.js'
 import { getSettings } from '../models/Setting.js'
 import User from '../models/User.js'
 import { fromCents } from '../utils/money.js'
 import { roundShares } from '../utils/shares.js'
-import { TIME_ZONE, startOfDay } from '../utils/timezone.js'
+import { computeDailyReport } from '../services/dailyReport.service.js'
+import { TIME_ZONE, dayKey, startOfDay } from '../utils/timezone.js'
 
 const DAY = 24 * 60 * 60 * 1000
 const HOUR = 60 * 60 * 1000
@@ -120,4 +123,40 @@ export async function getOverview(req, res) {
       },
     },
   })
+}
+
+// Building a day live slower than this gets saved, so reopening that day is instant
+const SLOW_MS = 1500
+
+/**
+ * One day's reconciliation (money in / out, shares sold per class and price, ledger).
+ * Today is always built live. A past day is served from its saved copy when there is one; otherwise it is
+ * built live and saved if that was slow. `refresh=1` rebuilds a past day and (re)saves it.
+ */
+export async function getDailyReport(req, res) {
+  const { date, refresh } = req.validatedQuery
+  const today = dayKey()
+  if (date > today) throw new ApiError(400, 'Choose today or an earlier day', { date: 'Cannot be in the future' })
+  const isToday = date === today
+
+  let data
+  let meta
+  const saved = isToday ? null : await DailyReport.findById(date).lean()
+  if (saved && !refresh) {
+    data = saved.data
+    meta = { source: 'snapshot', generatedAt: saved.updatedAt, computeMs: saved.computeMs }
+  } else {
+    const t0 = Date.now()
+    data = await computeDailyReport(date)
+    const computeMs = Date.now() - t0
+    const save = !isToday && (computeMs >= SLOW_MS || !!refresh)
+    if (save) await DailyReport.findByIdAndUpdate(date, { data, computeMs, generatedBy: req.admin._id }, { upsert: true, setDefaultsOnInsert: true })
+    meta = { source: 'live', generatedAt: new Date(), computeMs, saved: save }
+  }
+
+  // The line-by-line ledger is order / withdrawal data: each side only goes to admins who may see it
+  const canIn = req.admin.can('orders:view')
+  const canOut = req.admin.can('referrals:view')
+  const ledger = data.ledger.filter((l) => (l.type === 'in' ? canIn : canOut))
+  res.json({ data: { ...data, ledger, ledgerAccess: { in: canIn, out: canOut }, meta } })
 }

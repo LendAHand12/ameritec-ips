@@ -36,6 +36,7 @@ export const rejectWithdrawal = (id, reason) => api.patch(`/admin/referrals/with
 
 // Overview
 export const getOverview = (params) => api.get('/admin/overview', { params })
+export const getDailyReport = (params) => api.get('/admin/overview/daily', { params })
 
 // Users & KYC
 export const listUsers = (params) => api.get('/admin/users', { params })
