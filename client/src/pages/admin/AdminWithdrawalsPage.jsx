@@ -33,8 +33,10 @@ const PAGE_SIZE = 15
 const HOUR = 3_600_000
 const BTN = 'h-9 rounded-lg px-3 text-sm font-semibold'
 const card = 'rounded-[11.25px] border bg-card shadow-[0_1.25px_1.25px_rgb(0_0_0/0.04)]'
-// One grid for the header and every row, so the columns line up without a wide table that scrolls sideways
-const GRID = 'md:grid md:grid-cols-[minmax(0,1.2fr)_minmax(135px,auto)_minmax(100px,0.55fr)_minmax(0,1.5fr)_auto] md:items-center md:gap-x-5'
+// One grid for the column names and every row (rows are subgrids of it), so a column is as wide as its widest cell
+// and the names always line up with the values, however long a row's content is
+const COLUMNS = 'md:grid md:grid-cols-[minmax(0,1.2fr)_auto_auto_minmax(0,1.5fr)_auto] md:gap-x-6'
+const SUBGRID = 'md:col-span-5 md:grid md:grid-cols-subgrid md:items-center'
 
 // The tabs are filters on one list; "pending" is the work queue and the default
 const TABS = [
@@ -107,88 +109,86 @@ function Row({ w, canManage, canPayWithWallet, onAct }) {
   const pending = w.status === 'pending'
   const actionable = pending && canManage
   return (
-    <li className="border-b border-divider px-[18.75px] py-4 last:border-0 hover:bg-muted/30">
-      <div className={cn('space-y-3 md:space-y-0', GRID)}>
-        {/* Who */}
-        <div className="flex min-w-0 items-center gap-3">
-          <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-caption font-bold text-primary">
-            {initials(w.user?.fullName) || '?'}
-          </span>
-          <div className="min-w-0">
-            <p className="truncate text-title font-semibold">{w.user ? <UserLink user={w.user} /> : <span className="text-subtle">Deleted user</span>}</p>
-            <p className="text-caption text-muted-foreground">{w.code}</p>
-          </div>
-        </div>
-
-        {/* When it was requested */}
-        <p className="text-caption text-muted-foreground tabular-nums md:text-foreground">{formatDateTime24(w.date)}</p>
-
-        {/* How much */}
-        <p className="text-title font-bold tabular-nums">
-          {formatUsdt(w.amount)} <span className="text-caption font-medium text-muted-foreground">USDT</span>
-        </p>
-
-        {/* Where to: the whole address, large, so it can be checked before paying */}
-        <div className="flex items-center gap-2">
-          {/* Wide screens: the whole address. Narrower ones: start and end only (the full address is the tooltip and the copy button) */}
-          <span className="min-w-0 font-mono text-sm leading-snug break-all" title={w.address}>
-            <span aria-hidden className="xl:hidden">{`${w.address.slice(0, 10)}…${w.address.slice(-8)}`}</span>
-            <span className="sr-only xl:not-sr-only">{w.address}</span>
-          </span>
-          <button
-            type="button"
-            aria-label={`Copy wallet address of ${w.code}`}
-            className="flex size-11 shrink-0 items-center justify-center rounded-lg border bg-card text-primary hover:bg-primary-soft focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
-            onClick={() => navigator.clipboard.writeText(w.address).then(() => toast.success('Address copied'))}
-          >
-            <CopyIcon className="size-5" />
-          </button>
-        </div>
-
-        {/* What happened / what to do */}
-        <div className="flex flex-wrap items-center gap-2">
-          {actionable ? (
-            <>
-              {canPayWithWallet && (
-                <Button className={BTN} onClick={() => onAct('wallet', w)}>
-                  <WalletIcon aria-hidden />
-                  Connect wallet &amp; pay
-                </Button>
-              )}
-              <Button variant={canPayWithWallet ? 'outline' : 'default'} className={BTN} onClick={() => onAct('paid', w)}>
-                <CheckIcon aria-hidden />
-                Mark paid
-              </Button>
-              <Button variant="outline" className={cn(BTN, 'text-destructive hover:text-destructive')} onClick={() => onAct('reject', w)}>
-                <XIcon aria-hidden />
-                Reject
-              </Button>
-            </>
-          ) : (
-            <div>
-              <StatusBadge tone={s.tone} icon={false}>
-                {s.label}
-              </StatusBadge>
-              {w.processedAt && <p className="pt-1 text-caption text-muted-foreground">{formatDateTime24(w.processedAt)}</p>}
-              {w.txHash && (
-                <a
-                  href={bscscanTxUrl(w.txHash)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="mt-0.5 inline-flex items-center gap-1 font-mono text-caption font-semibold text-primary hover:underline"
-                  title={w.txHash}
-                >
-                  {shortAddress(w.txHash)}
-                  <ExternalLinkIcon className="size-3" aria-hidden />
-                  <span className="sr-only">(opens BscScan)</span>
-                </a>
-              )}
-            </div>
-          )}
+    <li className={cn('space-y-3 border-b border-divider px-[18.75px] py-4 last:border-0 hover:bg-muted/30 md:space-y-0', SUBGRID)}>
+      {/* Who */}
+      <div className="flex min-w-0 items-center gap-3">
+        <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-caption font-bold text-primary">
+          {initials(w.user?.fullName) || '?'}
+        </span>
+        <div className="min-w-0">
+          <p className="truncate text-title font-semibold">{w.user ? <UserLink user={w.user} /> : <span className="text-subtle">Deleted user</span>}</p>
+          <p className="text-caption text-muted-foreground">{w.code}</p>
         </div>
       </div>
+
+      {/* When it was requested */}
+      <p className="text-caption text-muted-foreground tabular-nums md:text-foreground">{formatDateTime24(w.date)}</p>
+
+      {/* How much */}
+      <p className="text-title font-bold tabular-nums">
+        {formatUsdt(w.amount)} <span className="text-caption font-medium text-muted-foreground">USDT</span>
+      </p>
+
+      {/* Where to: the whole address, large, so it can be checked before paying */}
+      <div className="flex items-center gap-2">
+        {/* Wide screens: the whole address. Narrower ones: start and end only (the full address is the tooltip and the copy button) */}
+        <span className="min-w-0 font-mono text-sm leading-snug break-all" title={w.address}>
+          <span aria-hidden className="xl:hidden">{`${w.address.slice(0, 10)}…${w.address.slice(-8)}`}</span>
+          <span className="sr-only xl:not-sr-only">{w.address}</span>
+        </span>
+        <button
+          type="button"
+          aria-label={`Copy wallet address of ${w.code}`}
+          className="flex size-11 shrink-0 items-center justify-center rounded-lg border bg-card text-primary hover:bg-primary-soft focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
+          onClick={() => navigator.clipboard.writeText(w.address).then(() => toast.success('Address copied'))}
+        >
+          <CopyIcon className="size-5" />
+        </button>
+      </div>
+
+      {/* What happened / what to do */}
+      <div className="flex flex-wrap items-center gap-2">
+        {actionable ? (
+          <>
+            {canPayWithWallet && (
+              <Button className={BTN} onClick={() => onAct('wallet', w)}>
+                <WalletIcon aria-hidden />
+                Connect wallet &amp; pay
+              </Button>
+            )}
+            <Button variant={canPayWithWallet ? 'outline' : 'default'} className={BTN} onClick={() => onAct('paid', w)}>
+              <CheckIcon aria-hidden />
+              Mark paid
+            </Button>
+            <Button variant="outline" className={cn(BTN, 'text-destructive hover:text-destructive')} onClick={() => onAct('reject', w)}>
+              <XIcon aria-hidden />
+              Reject
+            </Button>
+          </>
+        ) : (
+          <div>
+            <StatusBadge tone={s.tone} icon={false}>
+              {s.label}
+            </StatusBadge>
+            {w.processedAt && <p className="pt-1 text-caption text-muted-foreground">{formatDateTime24(w.processedAt)}</p>}
+            {w.txHash && (
+              <a
+                href={bscscanTxUrl(w.txHash)}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-0.5 inline-flex items-center gap-1 font-mono text-caption font-semibold text-primary hover:underline"
+                title={w.txHash}
+              >
+                {shortAddress(w.txHash)}
+                <ExternalLinkIcon className="size-3" aria-hidden />
+                <span className="sr-only">(opens BscScan)</span>
+              </a>
+            )}
+          </div>
+        )}
+      </div>
       {w.status === 'rejected' && w.rejectionReason && (
-        <p className="mt-3 rounded-lg bg-muted/60 px-3 py-2 text-caption text-muted-foreground">
+        <p className="rounded-lg bg-muted/60 px-3 py-2 text-caption text-muted-foreground md:col-span-5">
           <span className="font-semibold text-foreground">Reason shown to the user: </span>
           {w.rejectionReason}
         </p>
@@ -338,26 +338,25 @@ export default function AdminWithdrawalsPage() {
           </div>
         )}
 
-        {/* Column labels, shown only where the rows are laid out as columns */}
-        <div className={cn('hidden border-b border-divider bg-muted px-[18.75px] py-2.5 text-caption font-semibold text-muted-foreground', GRID)} aria-hidden>
-          <span>Request</span>
-          <span>Requested</span>
-          <span>Amount</span>
-          <span>Wallet (BEP20)</span>
-          <span>{tab === 'pending' ? 'Action' : 'Status'}</span>
-        </div>
-
-        <div className={cn('transition-opacity', loading && data && 'opacity-50')} aria-busy={loading}>
-          {!data && !error && <SkeletonRows />}
+        <div className={cn('transition-opacity', COLUMNS, loading && data && 'opacity-50')} aria-busy={loading}>
+          {/* Column names, shown only where the rows are laid out as columns */}
+          <div className={cn('hidden border-b border-divider bg-muted px-[18.75px] py-3 text-sm font-semibold text-muted-foreground', SUBGRID)} aria-hidden>
+            <span>Request</span>
+            <span>Requested</span>
+            <span>Amount</span>
+            <span>Wallet (BEP20)</span>
+            <span>{tab === 'pending' ? 'Action' : 'Status'}</span>
+          </div>
           {data && rows.length > 0 && (
-            <ul>
+            <ul role="list" className="md:contents">
               {rows.map((w) => (
                 <Row key={w.id} w={w} canManage={canManage} canPayWithWallet={canPayWithWallet} onAct={(type, withdrawal) => setSettling({ type, withdrawal })} />
               ))}
             </ul>
           )}
-          {data && rows.length === 0 && <Empty tab={tab} searching={!!q} onClearSearch={() => setSearch('')} onShow={changeTab} />}
         </div>
+        {!data && !error && <SkeletonRows />}
+        {data && rows.length === 0 && <Empty tab={tab} searching={!!q} onClearSearch={() => setSearch('')} onShow={changeTab} />}
 
         <div className="flex min-h-[60px] flex-wrap items-center justify-between gap-3 border-t border-divider px-5 py-3">
           <p className="text-title text-muted-foreground">{pagination?.total ? `${formatInt(pagination.total)} request${pagination.total === 1 ? '' : 's'}` : ''}</p>
