@@ -2,6 +2,8 @@ import { z } from 'zod'
 import { ORDER_STATUS, PAYMENT_METHODS, SHARE_TYPES } from '../models/Order.js'
 
 export const listAdminOrdersQuerySchema = z.object({
+  // Only this user's orders (the transactions tab of a user's profile)
+  userId: z.string().regex(/^[0-9a-f]{24}$/i).optional(),
   q: z.string().trim().max(100).optional(),
   status: z.enum(Object.values(ORDER_STATUS)).optional(),
   paymentMethod: z.enum(PAYMENT_METHODS).optional(),

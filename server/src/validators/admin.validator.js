@@ -49,6 +49,8 @@ const commissionStatus = z.enum(['pending', 'available'])
 export const referralSummaryQuerySchema = z.object({ range: z.enum(['7', '30', '90']).default('30') })
 
 export const listReferralCommissionsQuerySchema = z.object({
+  // Only commissions this user earned (their profile's commission tab)
+  userId: z.string().regex(/^[0-9a-f]{24}$/i).optional(),
   q: z.string().trim().max(100).optional(),
   status: commissionStatus.optional(),
   range: z.enum(['7', '30', '90']).optional(),
@@ -64,6 +66,7 @@ export const listReferrersQuerySchema = z.object({
 })
 
 export const listWithdrawalsQuerySchema = z.object({
+  userId: z.string().regex(/^[0-9a-f]{24}$/i).optional(),
   q: z.string().trim().max(100).optional(),
   status: z.enum(['pending', 'paid', 'rejected']).optional(),
   page: z.coerce.number().int().min(1).default(1),

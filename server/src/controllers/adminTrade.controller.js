@@ -86,8 +86,9 @@ async function findOrderOrThrow(id) {
 }
 
 /** The filter the Transactions list and its Excel export share. */
-async function buildOrderFilter({ q, status, paymentMethod, shareType, from, to }) {
+async function buildOrderFilter({ userId, q, status, paymentMethod, shareType, from, to }) {
   const filter = {
+    ...(userId && { user: userId }),
     ...(from || to ? { createdAt: dateRange(from, to) } : {}),
     ...(status && { status }),
     ...(paymentMethod && { paymentMethod }),

@@ -1,3 +1,4 @@
+import mongoose from 'mongoose'
 import env from '../config/env.js'
 import { getSettings } from '../models/Setting.js'
 import Withdrawal, { WITHDRAWAL_STATUS } from '../models/Withdrawal.js'
@@ -79,8 +80,9 @@ export async function getSummary(req, res) {
 
 /** Commission ledger: who earned what, from whose purchase, and whether it is withdrawable yet. */
 /** The commission ledger pipeline the list and its Excel export share. */
-function commissionPipeline({ status, q, range, from, to }) {
+function commissionPipeline({ userId, status, q, range, from, to }) {
   const match = { ...COMMISSION }
+  if (userId) match.user = new mongoose.Types.ObjectId(userId)
   if (status) match.status = status
   if (from || to) match.createdAt = dateRange(from, to)
   if (range) match.createdAt = { ...match.createdAt, $gte: new Date(Date.now() - Number(range) * DAY) }
@@ -277,8 +279,8 @@ const toWithdrawalDto = (w) => ({
 })
 
 export async function listWithdrawals(req, res) {
-  const { page, limit, status, q } = req.validatedQuery
-  const match = status ? { status } : {}
+  const { page, limit, status, q, userId } = req.validatedQuery
+  const match = { ...(status && { status }), ...(userId && { user: new mongoose.Types.ObjectId(userId) }) }
   const pipeline = [
     { $match: match },
     { $sort: { createdAt: -1 } },
