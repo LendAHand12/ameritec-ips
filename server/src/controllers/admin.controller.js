@@ -15,6 +15,7 @@ import { forgetFace } from '../face/routes.js'
 import WalletTransaction, { getWalletSummary } from '../models/WalletTransaction.js'
 import { getSettings } from '../models/Setting.js'
 import { roundShares } from '../utils/shares.js'
+import { deleteNoShareAccount, findNoShareAccounts, softDeleteUser } from '../services/accountCleanup.service.js'
 import { teamSales } from '../services/network.service.js'
 
 const userRecord = (u) => ({ type: 'user', id: u.id, ref: u.applicationId ?? u.referralCode ?? u.email })
@@ -97,15 +98,61 @@ export async function listUsers(req, res) {
   res.json({ data: items.map(toListItem), pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } })
 }
 
+/** Accounts past the deadline with no shares, and why each one is (or is not) safe to delete. */
+export async function listNoShareUsers(req, res) {
+  const { page, limit } = req.validatedQuery
+  const { items, total } = await findNoShareAccounts({ page, limit })
+  res.json({ data: items, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } })
+}
+
+async function findNoShareRow(id) {
+  const user = await findUserOrThrow(id)
+  const [row] = (await findNoShareAccounts({ id: user.id, limit: 1 })).items
+  if (!row) throw new ApiError(409, 'This user is not on the no-shares list (it has shares, is too recent, or was kept)')
+  return { user, row }
+}
+
+/** Soft delete from the no-shares list; refused while a payment is in flight or the wallet has activity. */
+export async function deleteNoShareUser(req, res) {
+  describeAudit(req, { record: { type: 'user', id: req.params.id } })
+  const { user, row } = await findNoShareRow(req.params.id)
+  if (!row.canDelete) throw new ApiError(409, `This user cannot be deleted: ${row.blockers.join(', ')}`)
+  const reason = req.body.reason || `No shares within ${env.noShareAccountHours} hours of registration`
+  describeAudit(req, {
+    investor: investorOf(user),
+    record: userRecord(user),
+    description: `Deleted ${user.fullName} (no shares): ${reason}`,
+    changes: [{ field: 'Account', from: 'Active', to: 'Deleted' }],
+  })
+  const orphaned = await deleteNoShareAccount(user, { reason, adminId: req.admin._id })
+  res.json({ data: { id: user.id, orphaned } })
+}
+
+/** "Skip": keep this account; it leaves the no-shares list for good. */
+export async function keepNoShareUser(req, res) {
+  describeAudit(req, { record: { type: 'user', id: req.params.id } })
+  const { user } = await findNoShareRow(req.params.id)
+  describeAudit(req, {
+    investor: investorOf(user),
+    record: userRecord(user),
+    description: `Kept ${user.fullName} although they have no shares`,
+  })
+  user.noShareDismissedAt = new Date()
+  user.noShareDismissedBy = req.admin._id
+  await user.save()
+  res.json({ data: { id: user.id } })
+}
+
 export async function getUserStats(req, res) {
   // KYC: pending = incomplete, approved = complete (User.js kycStatusOf)
-  const [pending, approved, rejected, locked, unverified, photosPending] = await Promise.all([
+  const [pending, approved, rejected, locked, unverified, photosPending, noShare] = await Promise.all([
     ...[USER_STATUS.PENDING, USER_STATUS.APPROVED, USER_STATUS.REJECTED].map((k) => User.countDocuments({ ...BASE_FILTER, ...kycFilter(k) })),
     User.countDocuments({ ...BASE_FILTER, accountStatus: ACCOUNT_STATUS.LOCKED }),
     User.countDocuments({ ...ALL_USERS, emailVerified: false }),
     User.countDocuments({ ...BASE_FILTER, 'identity.status': ID_REVIEW.PENDING }),
+    findNoShareAccounts({ limit: 1 }).then((r) => r.total),
   ])
-  res.json({ data: { total: pending + approved + rejected + unverified, unverified, pending, approved, rejected, locked, photosPending } })
+  res.json({ data: { total: pending + approved + rejected + unverified, unverified, pending, approved, rejected, locked, photosPending, noShare } })
 }
 
 export async function exportUsers(req, res) {
@@ -390,26 +437,7 @@ export async function deleteUser(req, res) {
     changes: [{ field: 'Account', from: 'Active', to: 'Deleted' }],
   })
 
-  // Unpaid orders are cancelled; unfinished orders give their tx hash back. Completed orders keep it
-  // so a payment that already bought shares can never be claimed twice.
-  await Order.updateMany({ user: user._id, status: { $in: [ORDER_STATUS.AWAITING_PAYMENT, ORDER_STATUS.PAYING] } }, { status: ORDER_STATUS.CANCELLED })
-  await Order.updateMany({ user: user._id, status: { $ne: ORDER_STATUS.COMPLETED }, txHash: { $exists: true } }, [
-    { $set: { releasedTxHash: '$txHash' } },
-    { $unset: 'txHash' },
-  ])
-
-  user.deletedSnapshot = {
-    email: user.email,
-    phone: user.phone,
-    applicationId: user.applicationId,
-    referralCode: user.referralCode,
-    reason: req.body.reason,
-  }
-  user.email = `deleted+${user.id}@deleted.invalid`
-  user.phone = `deleted:${user.id}`
-  user.deletedAt = new Date()
-  user.deletedBy = req.admin._id
-  await user.save()
+  await softDeleteUser(user, { reason: req.body.reason, adminId: req.admin._id })
 
   res.json({ data: user })
 }

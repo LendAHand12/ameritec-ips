@@ -106,6 +106,9 @@ const userSchema = new mongoose.Schema(
     // Soft delete: the row stays for history, but its email / phone are freed for new accounts
     deletedAt: { type: Date, default: null, index: true },
     deletedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin' },
+    // An admin looked at this account on the "no shares" list and chose to keep it: it is not listed again
+    noShareDismissedAt: { type: Date, default: null },
+    noShareDismissedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin' },
     deletedSnapshot: { email: String, phone: String, applicationId: String, referralCode: String, reason: String },
 
     // Where commission withdrawals are paid (USDT, BNB Smart Chain). Changing it needs an authenticator code.

@@ -104,6 +104,11 @@ export const changeReferrerSchema = z.object({
     .transform((v) => normalizeReferralCode(v) || undefined),
 })
 
+export const noShareQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(10),
+})
+
 export const deleteUserSchema = z.object({ reason: z.string().trim().max(500).optional() })
 
 

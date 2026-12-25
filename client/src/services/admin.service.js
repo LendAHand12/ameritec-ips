@@ -40,6 +40,10 @@ export const getDailyReport = (params) => api.get('/admin/overview/daily', { par
 
 // Users & KYC
 export const listUsers = (params) => api.get('/admin/users', { params })
+// Accounts past the deadline with no shares: delete them, or keep them ("Skip") to drop them from the list
+export const listNoShareUsers = (params) => api.get('/admin/users/no-share', { params })
+export const deleteNoShareUser = (id, reason) => api.delete(`/admin/users/${id}/no-share`, { data: { reason } })
+export const keepNoShareUser = (id) => api.patch(`/admin/users/${id}/keep-no-share`)
 export const getUserStats = () => api.get('/admin/users/stats')
 export const getUser = (id) => api.get(`/admin/users/${id}`)
 // Deletes the user's saved face (Face ID): KYC incomplete until they add one again

@@ -45,7 +45,7 @@ export function auditTrail(req, res, next) {
     const action = audit?.action ?? 'admin.request'
     const failed = res.statusCode >= 400
     const actor = req.admin ?? audit?.actor
-    writeEntry({
+    writeAuditEntry({
       admin: actor?._id,
       actorName: actor?.fullName,
       actorEmail: actor?.email ?? audit?.actorEmail,
@@ -67,7 +67,7 @@ export function auditTrail(req, res, next) {
   next()
 }
 
-async function writeEntry(entry) {
+export async function writeAuditEntry(entry) {
   try {
     const year = new Date().getFullYear()
     const eventCode = `AUD-${year}-${String(await nextSequence(`audit-${year}`)).padStart(6, '0')}`

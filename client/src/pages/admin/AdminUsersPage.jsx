@@ -9,6 +9,7 @@ import FilterSelect from '@/components/admin/FilterSelect'
 import ExportButton from '@/components/admin/ExportButton'
 import Pagination from '@/components/admin/Pagination'
 import UserLink from '@/components/admin/UserLink'
+import NoShareUsers from '@/components/admin/user/NoShareUsers'
 import { useAdminAuth } from '@/hooks/useAdminAuth'
 import StatusBadge from '@/components/dashboard/StatusBadge'
 import { useAsync } from '@/hooks/useAsync'
@@ -31,6 +32,8 @@ const TABS = [
   { value: 'rejected', label: 'Rejected', stat: 'rejected' },
   // Registered but never confirmed their email — an admin can activate them by hand
   { value: '', emailStatus: 'unverified', label: 'Email Not Verified', stat: 'unverified' },
+  // Past 48 hours with no shares: an admin deletes or keeps each one
+  { view: 'no-share', label: 'No Shares', stat: 'noShare' },
 ]
 
 const KPIS = [
@@ -59,6 +62,8 @@ export default function AdminUsersPage() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const filters = Object.fromEntries(FILTER_KEYS.map((k) => [k, searchParams.get(k) ?? '']))
+  // 'no-share' swaps the user list for the no-shares review list
+  const view = searchParams.get('view') ?? ''
   const page = Number(searchParams.get('page')) || 1
 
   const [search, setSearch] = useState(filters.q)
@@ -91,7 +96,7 @@ export default function AdminUsersPage() {
     () => Object.fromEntries(Object.entries({ ...filters, page, limit: PAGE_SIZE }).filter(([, v]) => v !== '')),
     [searchParams.toString(), page], // eslint-disable-line react-hooks/exhaustive-deps
   )
-  const { data, loading, error } = useAsync(() => listUsers(query), [query])
+  const { data, loading, error } = useAsync(() => (view ? Promise.resolve(null) : listUsers(query)), [query, view])
   const users = data?.data ?? []
   const pagination = data?.pagination
 
@@ -149,14 +154,14 @@ export default function AdminUsersPage() {
       {/* KYC status tabs */}
       <div role="tablist" aria-label="KYC status" className="mt-[18.75px] flex overflow-x-auto rounded-lg border bg-card p-[5px]">
         {TABS.map((tab) => {
-          const active = filters.kycStatus === tab.value && filters.emailStatus === (tab.emailStatus ?? '')
+          const active = view === (tab.view ?? '') && (tab.view || (filters.kycStatus === tab.value && filters.emailStatus === (tab.emailStatus ?? '')))
           return (
             <button
               key={tab.label}
               type="button"
               role="tab"
               aria-selected={active}
-              onClick={() => setParams({ kycStatus: tab.value, emailStatus: tab.emailStatus ?? '' })}
+              onClick={() => setParams({ view: tab.view ?? '', kycStatus: tab.value ?? '', emailStatus: tab.emailStatus ?? '' })}
               className={cn(
                 'flex min-h-[52.5px] flex-1 items-center justify-center gap-[8.75px] rounded-[7.5px] px-4 text-title whitespace-nowrap text-muted-foreground transition-colors hover:bg-muted',
                 active && 'bg-primary-soft font-bold text-foreground hover:bg-primary-soft',
@@ -176,10 +181,14 @@ export default function AdminUsersPage() {
         })}
       </div>
 
+      {view ? (
+        <NoShareUsers />
+      ) : (
+        <>
       {stats?.photosPending > 0 && (
         <button
           type="button"
-          onClick={() => setParams({ idStatus: 'pending', kycStatus: '', emailStatus: '' })}
+          onClick={() => setParams({ view: '', idStatus: 'pending', kycStatus: '', emailStatus: '' })}
           className="mt-[12.5px] flex w-full flex-wrap items-center gap-3 rounded-lg border border-warning/30 bg-warning-soft px-4 py-3 text-left transition-colors hover:border-warning/60"
         >
           <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-card text-warning">
@@ -369,6 +378,8 @@ export default function AdminUsersPage() {
           )}
         </div>
       </section>
+        </>
+      )}
     </>
   )
 }

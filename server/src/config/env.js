@@ -39,6 +39,8 @@ const env = {
   adminAdjustLimitUsdt: Number(process.env.ADMIN_ADJUST_LIMIT_USDT ?? 1000),
   // Unverified sign-ups (and their ID photos) are deleted after this many days
   unverifiedAccountDays: Number(process.env.UNVERIFIED_ACCOUNT_DAYS ?? 3),
+  // Verified accounts that still have no shares (bought or credited by an admin) this many hours after registering are listed for an admin to delete or keep
+  noShareAccountHours: Number(process.env.NO_SHARE_ACCOUNT_HOURS ?? 48),
   // Key for encrypting 2FA secrets in the database (any long random string). Falls back to a key derived from JWT_SECRET.
   dataKey: process.env.DATA_ENCRYPTION_KEY,
   // The face check (face/), as facetec's gateway: keys made on first start, the face engine, limits

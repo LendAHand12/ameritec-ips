@@ -46,6 +46,7 @@ import {
   listReferrersQuerySchema,
   referralSummaryQuerySchema,
   deleteUserSchema,
+  noShareQuerySchema,
   updateUserSchema,
   deleteFaceSchema,
   rejectIdentitySchema,
@@ -103,6 +104,7 @@ router.patch('/referrals/withdrawals/:id/reject', requirePermission('referrals:m
 router.get('/referrals/referrers', requirePermission('referrals:view'), validate(listReferrersQuerySchema, 'query'), adminReferrals.listReferrers)
 
 router.get('/users', requirePermission('users:view'), validate(listUsersQuerySchema, 'query'), admin.listUsers)
+router.get('/users/no-share', requirePermission('users:view'), validate(noShareQuerySchema, 'query'), admin.listNoShareUsers)
 router.get('/users/stats', requirePermission('users:view'), admin.getUserStats)
 router.get('/users/export', requirePermission('users:view'), validate(exportUsersQuerySchema, 'query'), admin.exportUsers)
 router.get('/users/:id', requirePermission('users:view'), admin.getUser)
@@ -119,6 +121,8 @@ router.post('/users/:id/manual-order', requirePermission('orders:manage'), act('
 router.patch('/users/:id/verify-email', requirePermission('users:manage'), act('user.verify_email'), admin.verifyUserEmail)
 router.patch('/users/:id/referrer', requirePermission('users:manage'), act('user.change_referrer'), validate(changeReferrerSchema), admin.changeReferrer)
 router.patch('/users/:id', requirePermission('users:manage'), act('user.update'), validate(updateUserSchema), admin.updateUser)
+router.delete('/users/:id/no-share', requirePermission('users:manage'), act('user.delete'), validate(deleteUserSchema), admin.deleteNoShareUser)
+router.patch('/users/:id/keep-no-share', requirePermission('users:manage'), act('user.no_share_keep'), admin.keepNoShareUser)
 router.delete('/users/:id', requirePermission('users:manage'), act('user.delete'), validate(deleteUserSchema), admin.deleteUser)
 
 export default router

@@ -39,6 +39,7 @@ export const AUDIT_ACTIONS = {
   'user.change_referrer': { category: 'users', label: 'Changed Referrer' },
   'user.update': { category: 'users', label: 'Edited User Profile' },
   'user.delete': { category: 'users', label: 'Deleted User' },
+  'user.no_share_keep': { category: 'users', label: 'Kept User Without Shares' },
   'order.approve': { category: 'transactions', label: 'Approved Payment' },
   'order.reject': { category: 'transactions', label: 'Rejected Payment' },
   'order.manual': { category: 'transactions', label: 'Created Order Manually' },
