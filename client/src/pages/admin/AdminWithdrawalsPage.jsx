@@ -92,12 +92,14 @@ function Summary({ totals, now }) {
         <div>
           <dt className="text-muted-foreground">Paid out</dt>
           <dd className="pt-0.5 text-title font-bold tabular-nums">{formatUsdt(paid.amount)} USDT</dd>
-          <dd className="text-muted-foreground">{formatInt(paid.count)} requests</dd>
+          <dd className="text-muted-foreground">
+            {formatInt(paid.count)} requests{paid.fees > 0 ? ` · ${formatUsdt(paid.fees)} fees kept` : ''}
+          </dd>
         </div>
         <div>
           <dt className="text-muted-foreground">Rejected</dt>
           <dd className="pt-0.5 text-title font-bold tabular-nums">{formatInt(rejected.count)}</dd>
-          <dd className="text-muted-foreground">{formatUsdt(rejected.amount)} USDT returned</dd>
+          <dd className="text-muted-foreground">{formatUsdt(rejected.gross)} USDT returned</dd>
         </div>
       </dl>
     </section>
@@ -125,9 +127,16 @@ function Row({ w, canManage, canPayWithWallet, onAct }) {
       <p className="text-caption text-muted-foreground tabular-nums md:text-foreground">{formatDateTime24(w.date)}</p>
 
       {/* How much */}
-      <p className="text-title font-bold tabular-nums">
-        {formatUsdt(w.amount)} <span className="text-caption font-medium text-muted-foreground">USDT</span>
-      </p>
+      <div>
+        <p className="text-title font-bold tabular-nums">
+          {formatUsdt(w.net)} <span className="text-caption font-medium text-muted-foreground">USDT</span>
+        </p>
+        {w.fee > 0 && (
+          <p className="text-caption text-muted-foreground tabular-nums">
+            {formatUsdt(w.amount)} − {formatUsdt(w.fee)} fee
+          </p>
+        )}
+      </div>
 
       {/* Where to: the whole address, large, so it can be checked before paying */}
       <div className="flex items-center gap-2">
@@ -343,7 +352,7 @@ export default function AdminWithdrawalsPage() {
           <div className={cn('hidden border-b border-divider bg-muted px-[18.75px] py-3 text-sm font-semibold text-muted-foreground', SUBGRID)} aria-hidden>
             <span>Request</span>
             <span>Requested</span>
-            <span>Amount</span>
+            <span>{tab === 'pending' ? 'To send' : 'Amount'}</span>
             <span>Wallet (BEP20)</span>
             <span>{tab === 'pending' ? 'Action' : 'Status'}</span>
           </div>

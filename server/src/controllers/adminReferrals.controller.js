@@ -1,7 +1,7 @@
 import mongoose from 'mongoose'
 import env from '../config/env.js'
 import { getSettings } from '../models/Setting.js'
-import Withdrawal, { WITHDRAWAL_STATUS } from '../models/Withdrawal.js'
+import Withdrawal, { WITHDRAWAL_STATUS, netCents } from '../models/Withdrawal.js'
 import ApiError from '../utils/ApiError.js'
 import { describeAudit, investorOf } from '../services/audit.service.js'
 import User, { KYC_COMPLETE_EXPR, kycStatusOf } from '../models/User.js'
@@ -37,7 +37,7 @@ export async function getSummary(req, res) {
       { $group: { _id: null, referrers: { $sum: 1 }, referred: { $sum: '$referred' } } },
     ]),
     getSettings(),
-    Withdrawal.aggregate([{ $group: { _id: '$status', cents: { $sum: '$amountCents' }, count: { $sum: 1 } } }]),
+    Withdrawal.aggregate([{ $group: { _id: '$status', cents: { $sum: { $subtract: ['$amountCents', { $ifNull: ['$feeCents', 0] }] } }, count: { $sum: 1 } } }]),
   ])
 
   const sum = (status) => byStatus.find((r) => r._id === status)?.cents ?? 0
@@ -269,7 +269,9 @@ const toWithdrawalDto = (w) => ({
   id: String(w._id),
   code: w.code,
   date: w.createdAt,
-  amount: fromCents(w.amountCents),
+  amount: fromCents(w.amountCents), // requested: this left the user's balance
+  fee: fromCents(w.feeCents ?? 0),
+  net: fromCents(netCents(w)), // what is sent to the user's wallet
   address: w.address,
   status: w.status,
   txHash: w.txHash ?? null,
@@ -295,12 +297,13 @@ export async function listWithdrawals(req, res) {
   const [[result], byStatus] = await Promise.all([
     Withdrawal.aggregate([...pipeline, { $facet: { items: [{ $skip: (page - 1) * limit }, { $limit: limit }], total: [{ $count: 'n' }] } }]),
     // Per-status counts for the page's tabs and tiles (all requests, whatever the current filter)
-    Withdrawal.aggregate([{ $match: userId ? { user: new mongoose.Types.ObjectId(userId) } : {} }, { $group: { _id: '$status', count: { $sum: 1 }, cents: { $sum: '$amountCents' }, oldestAt: { $min: '$createdAt' } } }]),
+    Withdrawal.aggregate([{ $match: userId ? { user: new mongoose.Types.ObjectId(userId) } : {} }, { $group: { _id: '$status', count: { $sum: 1 }, cents: { $sum: '$amountCents' }, feeCents: { $sum: { $ifNull: ['$feeCents', 0] } }, oldestAt: { $min: '$createdAt' } } }]),
   ])
   const total = result.total[0]?.n ?? 0
   const totals = Object.fromEntries(Object.values(WITHDRAWAL_STATUS).map((st) => {
     const row = byStatus.find((r) => r._id === st)
-    return [st, { count: row?.count ?? 0, amount: fromCents(row?.cents ?? 0), oldestAt: row?.oldestAt ?? null }]
+    // amount: what is (or was) sent after the fee; gross: what was requested; fees: what the fees add up to
+    return [st, { count: row?.count ?? 0, amount: fromCents((row?.cents ?? 0) - (row?.feeCents ?? 0)), gross: fromCents(row?.cents ?? 0), fees: fromCents(row?.feeCents ?? 0), oldestAt: row?.oldestAt ?? null }]
   }))
   res.json({ data: result.items.map(toWithdrawalDto), pagination: { page, limit, total, totalPages: Math.ceil(total / limit) }, totals,
     // What the admin's wallet needs to send the payout (same token and network customers pay with)
@@ -327,7 +330,7 @@ async function settle(req, res, patch, description) {
 
 /** The admin has sent the USDT (by hand, or from their connected wallet): the request is marked paid with the transaction hash. */
 export const markWithdrawalPaid = (req, res) =>
-  settle(req, res, { status: WITHDRAWAL_STATUS.PAID, txHash: req.body.txHash }, (w) => `Paid ${fromCents(w.amountCents)} USDT to ${w.address}${w.txHash ? ` (tx ${w.txHash})` : ''}`)
+  settle(req, res, { status: WITHDRAWAL_STATUS.PAID, txHash: req.body.txHash }, (w) => `Paid ${fromCents(netCents(w))} USDT to ${w.address} (requested ${fromCents(w.amountCents)}, fee ${fromCents(w.feeCents ?? 0)})${w.txHash ? ` (tx ${w.txHash})` : ''}`)
 
 /** Declined: the amount goes straight back to the user's available balance. */
 export const rejectWithdrawal = (req, res) =>

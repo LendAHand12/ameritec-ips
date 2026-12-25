@@ -37,6 +37,8 @@ const settingSchema = new mongoose.Schema(
     withdrawal: {
       mode: { type: String, enum: ['manual', 'auto'], default: 'manual' },
       minUsdt: { type: Number, min: 0, default: () => env.withdrawal.minUsdt },
+      // Taken out of every withdrawal: the user asks for X and is sent X minus this fee
+      feeUsdt: { type: Number, min: 0, default: 1 },
     },
     // Switches an admin flips to open/close sign-up and buying shares (both open by default)
     access: {

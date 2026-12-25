@@ -206,6 +206,12 @@ export async function getUser(req, res) {
         adjusted: wallet.adjustmentCents / 100,
         adjustments: adjustments.map((a) => ({ id: a.id, amount: a.amountCents / 100, reason: a.reason, by: a.adjustedBy?.fullName ?? null, date: a.createdAt })),
         address: user.withdrawalWallet?.address ?? null,
+        // Oldest first; a wallet saved before history existed shows as a single entry
+        addressHistory: user.withdrawalWalletHistory?.length
+          ? user.withdrawalWalletHistory.map((h) => ({ address: h.address, previousAddress: h.previousAddress ?? null, date: h.changedAt, ip: h.ip ?? null }))
+          : user.withdrawalWallet?.address
+            ? [{ address: user.withdrawalWallet.address, previousAddress: null, date: user.withdrawalWallet.updatedAt ?? null, ip: null }]
+            : [],
       },
     },
   })

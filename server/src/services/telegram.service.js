@@ -41,9 +41,10 @@ export function notifyWithdrawalRequested(withdrawal, user) {
     '🏦 <b>Commission withdrawal requested</b>',
     `Request: <b>${esc(withdrawal.code)}</b>`,
     `User: ${esc(user?.fullName)} (${esc(user?.email)})`,
-    `Amount: <b>${(withdrawal.amountCents / 100).toFixed(2)} USDT</b> (BEP20)`,
+    `Requested: ${(withdrawal.amountCents / 100).toFixed(2)} USDT · fee ${((withdrawal.feeCents ?? 0) / 100).toFixed(2)} USDT`,
+    `To send: <b>${((withdrawal.amountCents - (withdrawal.feeCents ?? 0)) / 100).toFixed(2)} USDT</b> (BEP20)`,
     `To: <code>${esc(withdrawal.address)}</code>`,
-    `Process it: ${env.clientUrl}/admin/referrals`,
+    `Process it: ${env.clientUrl}/admin/withdrawals`,
   ]
   return notifyAdminsTelegram(lines.join('\n'))
 }

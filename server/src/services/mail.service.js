@@ -122,7 +122,8 @@ export function sendWithdrawalRequestedEmail(user, withdrawal) {
     subject: `Withdrawal request ${withdrawal.code} received`,
     html: layout(`
       <p>Hi ${escapeHtml(user.fullName)},</p>
-      <p>We received your request to withdraw <b>${(withdrawal.amountCents / 100).toFixed(2)} USDT</b> to:</p>
+      <p>We received your request to withdraw <b>${(withdrawal.amountCents / 100).toFixed(2)} USDT</b>.
+      A withdrawal fee of ${((withdrawal.feeCents ?? 0) / 100).toFixed(2)} USDT is deducted, so you will receive <b>${((withdrawal.amountCents - (withdrawal.feeCents ?? 0)) / 100).toFixed(2)} USDT</b> at:</p>
       <p style="font-family:monospace;word-break:break-all">${escapeHtml(withdrawal.address)}</p>
       <p><b>If this wasn't you</b>, change your password immediately and contact support before it is processed.</p>
     `),

@@ -58,7 +58,7 @@ export const updateSettingsSchema = z.object({
   twoFactorCode: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code').optional(),
   shares: z.object({ A: shareConfig, B: shareConfig }),
   minPurchase: z.object({ first: minAmount, next: minAmount }),
-  withdrawal: z.object({ mode: z.enum(['manual', 'auto']), minUsdt: minAmount }).optional(),
+  withdrawal: z.object({ mode: z.enum(['manual', 'auto']), minUsdt: minAmount, feeUsdt: minAmount.optional() }).optional(),
   payment: z.object({
     bep20: z.object({
       enabled: z.boolean(),

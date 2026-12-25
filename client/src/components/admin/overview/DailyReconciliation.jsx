@@ -48,7 +48,7 @@ function csvCell(v) {
 
 /** The ledger as a spreadsheet-friendly file, so the day can be ticked off against a bank / wallet statement. */
 function downloadCsv(date, lines) {
-  const head = ['Time (Vietnam)', 'Direction', 'Reference', 'Name', 'Referral code', 'Method', 'Tx / confirmation', 'To address', 'Class', 'Shares', 'Price (USDT)', 'Amount (USDT, signed)']
+  const head = ['Time (Vietnam)', 'Direction', 'Reference', 'Name', 'Referral code', 'Method', 'Tx / confirmation', 'To address', 'Class', 'Shares', 'Price (USDT)', 'Withdrawal fee kept (USDT)', 'Amount (USDT, signed)']
   const rows = lines.map((l) => [
     formatDateTime24(l.at, { seconds: true }),
     l.type === 'in' ? 'In' : 'Out',
@@ -61,6 +61,7 @@ function downloadCsv(date, lines) {
     l.shareType,
     l.shares,
     l.price,
+    l.fee ?? '',
     l.type === 'in' ? l.amount : -l.amount,
   ])
   const text = [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n')
@@ -184,7 +185,7 @@ function Statement({ report }) {
             <StatementRow label="Manual / other" count={s.in.other.orders} amount={s.in.other.amount} sign="in" />
             <StatementRow label="Total in" count={s.in.orders} amount={s.in.total} sign="in" strong />
             <StatementRow label="Money out" strong />
-            <StatementRow label="Withdrawals paid" count={s.out.withdrawals.count} amount={s.out.withdrawals.amount} sign="out" />
+            <StatementRow label="Withdrawals paid (after fee)" count={s.out.withdrawals.count} amount={s.out.withdrawals.amount} sign="out" />
             <StatementRow label="Total out" count={s.out.withdrawals.count} amount={s.out.total} sign="out" strong />
             <tr className="bg-primary-soft">
               <td className={cn(td, 'font-bold')}>Net movement</td>
@@ -214,6 +215,12 @@ function Statement({ report }) {
               <span className="font-semibold tabular-nums">
                 {signed(adjustments.credit.amount)} / {signed(adjustments.debit.amount)}
               </span>
+            </li>
+          )}
+          {(report.summary.out.withdrawals.fees ?? 0) > 0 && (
+            <li className="flex justify-between gap-3">
+              <span className="text-muted-foreground">Withdrawal fees kept (not sent)</span>
+              <span className="font-semibold tabular-nums">{formatUsdt(report.summary.out.withdrawals.fees)}</span>
             </li>
           )}
           {report.summary.converted.orders > 0 && (
@@ -386,7 +393,11 @@ function Ledger({ report }) {
                   {l.type === 'out' && l.address && <span className="block text-muted-foreground" title={l.address}>to {shortAddress(l.address)}</span>}
                 </td>
                 <td className={cn(td, 'tabular-nums')}>
-                  {l.shareType ? (
+                  {l.type === 'out' && l.fee > 0 ? (
+                    <span className="text-muted-foreground">
+                      {formatUsdt(l.amount + l.fee)} − {formatUsdt(l.fee)} fee
+                    </span>
+                  ) : l.shareType ? (
                     <span className="inline-flex items-center gap-1.5">
                       <ShareSwatch type={l.shareType} />
                       {formatShares(l.shares)} × {formatUsdt(l.price)}

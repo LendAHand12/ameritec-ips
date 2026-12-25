@@ -20,6 +20,9 @@ export function walletCooldownEnds(user) {
   return ends > new Date() ? ends : null
 }
 
+/** The fee (in cents) a withdrawal requested now carries. */
+export const withdrawalFeeCents = (settings) => Math.round((settings?.withdrawal?.feeUsdt ?? 1) * 100)
+
 export const minWithdrawalCents = (settings) => Math.round((settings?.withdrawal?.minUsdt ?? env.withdrawal.minUsdt) * 100)
 
 /** Sensitive actions (saving a wallet, withdrawing) need a fresh authenticator code. */
@@ -82,11 +85,16 @@ export async function requestWithdrawal(user, amountCents, { faceAt = 0 } = {}) 
     const msg = `Minimum withdrawal is ${fromCents(minCents).toFixed(2)} USDT`
     throw new ApiError(400, msg, { amount: msg })
   }
+  const feeCents = withdrawalFeeCents(settings)
+  if (amountCents <= feeCents) {
+    const msg = `The amount must be more than the withdrawal fee (${fromCents(feeCents).toFixed(2)} USDT)`
+    throw new ApiError(400, msg, { amount: msg })
+  }
   if (amountCents > (await getBalanceCents(user._id))) {
     throw new ApiError(400, 'Amount is more than your available balance', { amount: 'More than available balance' }, 'INSUFFICIENT_BALANCE')
   }
 
-  const withdrawal = await Withdrawal.create({ user: user._id, amountCents, address })
+  const withdrawal = await Withdrawal.create({ user: user._id, amountCents, feeCents, address })
   // Two requests racing could both have passed the check above: if we're now overdrawn, back this one out
   if ((await getBalanceCents(user._id)) < 0) {
     await Withdrawal.deleteOne({ _id: withdrawal._id })

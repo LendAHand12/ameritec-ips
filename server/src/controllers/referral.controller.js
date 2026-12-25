@@ -4,11 +4,11 @@ import { getSettings } from '../models/Setting.js'
 import User, { ACCOUNT_STATUS, USER_STATUS, idPhotosStatus, isKycComplete } from '../models/User.js'
 import WalletTransaction from '../models/WalletTransaction.js'
 import { fromCents } from '../utils/money.js'
-import Withdrawal from '../models/Withdrawal.js'
+import Withdrawal, { netCents } from '../models/Withdrawal.js'
 import { getWalletSummary } from '../models/WalletTransaction.js'
 import { toCents } from '../utils/money.js'
 import { roundShares } from '../utils/shares.js'
-import { assertSensitiveAuth, requestWithdrawal, walletCooldownEnds } from '../services/withdrawal.service.js'
+import { assertSensitiveAuth, requestWithdrawal, walletCooldownEnds, withdrawalFeeCents } from '../services/withdrawal.service.js'
 import { sendWalletChangedEmail } from '../services/mail.service.js'
 import env from '../config/env.js'
 import { teamSales } from '../services/network.service.js'
@@ -230,7 +230,9 @@ export async function getCommissionChart(req, res) {
 const toWithdrawalDto = (w) => ({
   id: w.id,
   code: w.code,
-  amount: fromCents(w.amountCents),
+  amount: fromCents(w.amountCents), // what was asked for (and left the balance)
+  fee: fromCents(w.feeCents ?? 0),
+  net: fromCents(netCents(w)), // what is sent to the wallet
   address: w.address,
   status: w.status,
   txHash: w.txHash ?? null,
@@ -265,6 +267,8 @@ export async function getWallet(req, res) {
     network: 'BNB Smart Chain (BEP20)',
     token: 'USDT',
     minWithdrawal: settings.withdrawal.minUsdt,
+    // Deducted from every withdrawal: the user asks for X and is sent X minus this
+    withdrawalFee: fromCents(withdrawalFeeCents(settings)),
     // 'manual': an admin sends the USDT by hand after the request is created ('auto' is planned)
     withdrawalMode: settings.withdrawal.mode,
     withdrawals: recent.map(toWithdrawalDto),
@@ -279,7 +283,14 @@ export async function setWallet(req, res) {
   const user = await User.findById(req.user._id)
   // Saving the same address again must not restart the waiting period
   if (user.withdrawalWallet?.address?.toLowerCase() === req.body.address.toLowerCase()) return res.json({ address: user.withdrawalWallet.address })
-  user.withdrawalWallet = { address: req.body.address, updatedAt: new Date() }
+  const now = new Date()
+  const previousAddress = user.withdrawalWallet?.address
+  // Keep the first address too, so the history starts from what the user originally saved
+  if (previousAddress && !user.withdrawalWalletHistory?.length) {
+    user.withdrawalWalletHistory = [{ address: previousAddress, changedAt: user.withdrawalWallet.updatedAt ?? user.createdAt }]
+  }
+  user.withdrawalWalletHistory = [...(user.withdrawalWalletHistory ?? []), { address: req.body.address, previousAddress, changedAt: now, ip: req.ip }]
+  user.withdrawalWallet = { address: req.body.address, updatedAt: now }
   await user.save()
   sendWalletChangedEmail(user, user.withdrawalWallet.address, env.withdrawal.walletCooldownHours).catch((err) => console.error('Failed to send wallet email:', err.message))
   res.json({ address: user.withdrawalWallet.address })

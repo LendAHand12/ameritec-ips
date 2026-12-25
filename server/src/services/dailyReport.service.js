@@ -2,7 +2,7 @@ import AuditLog from '../models/AuditLog.js'
 import Order, { ORDER_STATUS } from '../models/Order.js'
 import User from '../models/User.js'
 import WalletTransaction from '../models/WalletTransaction.js'
-import Withdrawal, { WITHDRAWAL_STATUS } from '../models/Withdrawal.js'
+import Withdrawal, { WITHDRAWAL_STATUS, netCents } from '../models/Withdrawal.js'
 import { fromCents } from '../utils/money.js'
 import { roundShares } from '../utils/shares.js'
 import { TIME_ZONE, startOfDay } from '../utils/timezone.js'
@@ -33,6 +33,8 @@ export async function computeDailyReport(day) {
   const at = { $ifNull: ['$completedAt', '$createdAt'] }
   const hourOf = (field) => ({ $dateToString: { format: '%H', date: field, timezone: TIME_ZONE } })
   const noCash = { $eq: ['$manual.kind', 'convert'] } // admin credited shares without a payment: no money moved
+  // A withdrawal sends the requested amount minus its fee: that difference is what really left the wallet
+  const sentCents = { $subtract: ['$amountCents', { $ifNull: ['$feeCents', 0] }] }
 
   const [classPrice, methodRows, inHourly, inLines, paidRows, outHourly, outLines, rejectedWd, pendingWd, commissionRows, adjustRows, priceLogs, createdRows, pendingReview] =
     await Promise.all([
@@ -70,16 +72,16 @@ export async function computeDailyReport(day) {
         .lean(),
       Withdrawal.aggregate([
         { $match: { status: WITHDRAWAL_STATUS.PAID, processedAt: range } },
-        { $group: { _id: null, n: { $sum: 1 }, amountCents: { $sum: '$amountCents' } } },
+        { $group: { _id: null, n: { $sum: 1 }, amountCents: { $sum: sentCents }, feeCents: { $sum: { $ifNull: ['$feeCents', 0] } } } },
       ]),
       Withdrawal.aggregate([
         { $match: { status: WITHDRAWAL_STATUS.PAID, processedAt: range } },
-        { $group: { _id: hourOf('$processedAt'), amountCents: { $sum: '$amountCents' } } },
+        { $group: { _id: hourOf('$processedAt'), amountCents: { $sum: sentCents } } },
       ]),
       Withdrawal.find({ status: WITHDRAWAL_STATUS.PAID, processedAt: range })
         .sort({ processedAt: 1 })
         .limit(LINE_CAP + 1)
-        .select('code user amountCents address txHash processedAt')
+        .select('code user amountCents feeCents address txHash processedAt')
         .populate('user', 'fullName referralCode')
         .lean(),
       Withdrawal.countDocuments({ status: WITHDRAWAL_STATUS.REJECTED, processedAt: range }),
@@ -139,7 +141,7 @@ export async function computeDailyReport(day) {
   const moneyIn = { bep20: inRow('bep20'), zelle: inRow('zelle'), other: inRow('other') }
   const cashIn = moneyIn.bep20.amount + moneyIn.zelle.amount + moneyIn.other.amount
   const converted = inRow('convert')
-  const paid = { count: paidRows[0]?.n ?? 0, amount: fromCents(paidRows[0]?.amountCents ?? 0) }
+  const paid = { count: paidRows[0]?.n ?? 0, amount: fromCents(paidRows[0]?.amountCents ?? 0), fees: fromCents(paidRows[0]?.feeCents ?? 0) }
 
   const hours = Array.from({ length: 24 }, (_, h) => String(h).padStart(2, '0'))
   const byHour = (rows) => Object.fromEntries(rows.map((r) => [r._id, fromCents(r.amountCents)]))
@@ -170,7 +172,8 @@ export async function computeDailyReport(day) {
       party: ref(w.user),
       detail: w.txHash ?? null,
       address: w.address,
-      amount: fromCents(w.amountCents),
+      amount: fromCents(netCents(w)), // sent to the wallet
+      fee: fromCents(w.feeCents ?? 0), // kept from the requested amount
     })),
   ].sort((a, b) => new Date(a.at) - new Date(b.at))
 

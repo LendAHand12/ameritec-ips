@@ -143,13 +143,17 @@ function WithdrawDialog({ open, wallet, onClose, onDone }) {
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
   const { available, min } = { available: wallet.balance.available, min: wallet.minWithdrawal }
+  const fee = wallet.withdrawalFee ?? 0
+  const value = Number(amount)
+  // What the wallet will receive: the fee comes straight out of the amount asked for
+  const receive = value > fee ? value - fee : 0
 
   const submit = async (e) => {
     e.preventDefault()
-    const value = Number(amount)
     const next = {}
     if (!value || value <= 0) next.amount = 'Enter an amount'
     else if (value < min) next.amount = `Minimum withdrawal is ${formatUsdt(min)} USDT`
+    else if (value <= fee) next.amount = `The amount must be more than the ${formatUsdt(fee)} USDT fee`
     else if (value > available) next.amount = 'More than your available balance'
     setErrors(next)
     if (Object.keys(next).length) return
@@ -200,10 +204,24 @@ function WithdrawDialog({ open, wallet, onClose, onDone }) {
             </div>
             {errors.amount && <p className="text-sm text-destructive">{errors.amount}</p>}
           </div>
+          <dl className="divide-y divide-divider rounded-lg border px-3.5 text-caption" aria-live="polite">
+            <div className="flex items-center justify-between py-2">
+              <dt className="text-muted-foreground">Taken from your balance</dt>
+              <dd className="font-semibold tabular-nums">{formatUsdt(value > 0 ? value : 0)} USDT</dd>
+            </div>
+            <div className="flex items-center justify-between py-2">
+              <dt className="text-muted-foreground">Withdrawal fee</dt>
+              <dd className="font-semibold text-danger tabular-nums">{fee > 0 ? `−${formatUsdt(fee)}` : formatUsdt(0)} USDT</dd>
+            </div>
+            <div className="flex items-center justify-between py-2.5 text-title">
+              <dt className="font-bold">You receive</dt>
+              <dd className="font-bold tabular-nums">{formatUsdt(receive)} USDT</dd>
+            </div>
+          </dl>
           <div className="rounded-lg border bg-muted/50 p-3 text-caption">
             <p className="text-muted-foreground">Paid to</p>
             <p className="pt-0.5 font-mono font-semibold break-all">{wallet.address}</p>
-            <p className="pt-1 text-muted-foreground">{wallet.token} · {wallet.network} · no fee</p>
+            <p className="pt-1 text-muted-foreground">{wallet.token} · {wallet.network}</p>
             {wallet.withdrawalMode !== 'auto' && <p className="pt-1 text-muted-foreground">Requests are reviewed and sent by our team manually — you’ll be notified once it’s paid.</p>}
           </div>
           <FaceCheck error={errors.face} disabled={saving} />
@@ -433,7 +451,14 @@ export default function CommissionWallet({ onChanged }) {
                       <ExternalLinkIcon className="size-3.5" />
                     </a>
                   )}
-                  <span className="text-title font-bold tabular-nums">{formatUsdt(w.amount)} USDT</span>
+                  <span className="text-right">
+                    <span className="block text-title font-bold tabular-nums">{formatUsdt(w.net ?? w.amount)} USDT</span>
+                    {w.fee > 0 && (
+                      <span className="block text-caption text-muted-foreground tabular-nums">
+                        {formatUsdt(w.amount)} − {formatUsdt(w.fee)} fee
+                      </span>
+                    )}
+                  </span>
                   <StatusBadge tone={s.tone} icon={false} className="h-6">
                     {s.label}
                   </StatusBadge>

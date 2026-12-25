@@ -346,17 +346,30 @@ export default function AdminParametersPage() {
             </button>
           ))}
         </div>
-        <Field label="Minimum withdrawal (USDT)" hint="Smallest amount a user can withdraw in one request." error={errors['withdrawal.minUsdt']}>
-          <Input
-            size="lg"
-            type="number"
-            step="0.01"
-            min="0"
-            value={form.withdrawal.minUsdt}
-            onChange={(e) => set('withdrawal.minUsdt', e.target.value)}
-            required
-          />
-        </Field>
+        <div className="grid gap-[17.5px] sm:grid-cols-2">
+          <Field label="Minimum withdrawal (USDT)" hint="Smallest amount a user can withdraw in one request." error={errors['withdrawal.minUsdt']}>
+            <Input
+              size="lg"
+              type="number"
+              step="0.01"
+              min="0"
+              value={form.withdrawal.minUsdt}
+              onChange={(e) => set('withdrawal.minUsdt', e.target.value)}
+              required
+            />
+          </Field>
+          <Field label="Withdrawal fee (USDT)" hint="Taken out of every withdrawal: a user who withdraws 10 is sent 10 minus this fee. Applies to new requests only." error={errors['withdrawal.feeUsdt']}>
+            <Input
+              size="lg"
+              type="number"
+              step="0.01"
+              min="0"
+              value={form.withdrawal.feeUsdt}
+              onChange={(e) => set('withdrawal.feeUsdt', e.target.value)}
+              required
+            />
+          </Field>
+        </div>
       </Section>
 
       {isSuper && (

@@ -387,6 +387,19 @@ export default function UserProfileTab({ user, setUser, reloadUser, onChanged, o
               Total earned <span className="font-semibold text-foreground">{formatUsdt(user.wallet.earned)} USDT</span> · Withdrawal wallet:{' '}
               {user.wallet.address ? <span className="font-mono break-all text-foreground">{user.wallet.address}</span> : <span>not set</span>}
             </p>
+            {user.wallet.addressHistory?.length > 1 && (
+              <div className="border-t border-divider px-[18.75px] py-3">
+                <p className="pb-1.5 text-caption font-semibold">Withdrawal wallet history</p>
+                <ol className="space-y-1.5">
+                  {[...user.wallet.addressHistory].reverse().map((h, i) => (
+                    <li key={`${h.date}-${i}`} className="text-caption">
+                      <span className="text-muted-foreground">{h.date ? formatDateTime24(h.date) : '—'}{h.ip ? ` · ${h.ip}` : ''}{i === 0 ? ' · current' : ''}</span>
+                      <span className="block break-all font-mono text-foreground">{h.address}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
             {user.wallet.adjustments?.length > 0 && (
               <div className="border-t border-divider px-[18.75px] py-3">
                 <p className="pb-1.5 text-caption font-semibold">Recent balance adjustments</p>

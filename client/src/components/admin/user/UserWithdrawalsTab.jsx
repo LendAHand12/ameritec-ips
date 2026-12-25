@@ -28,7 +28,10 @@ export default function UserWithdrawalsTab({ userId }) {
               <p className="text-title font-semibold">{w.code}</p>
               <p className="text-caption text-muted-foreground">{formatDateTime24(w.date)}</p>
             </td>
-            <td className={`${td} text-title font-bold tabular-nums`}>{formatUsdt(w.amount)} USDT</td>
+            <td className={td}>
+              <p className="text-title font-bold tabular-nums">{formatUsdt(w.net ?? w.amount)} USDT</p>
+              {w.fee > 0 && <p className="text-caption text-muted-foreground tabular-nums">{formatUsdt(w.amount)} − {formatUsdt(w.fee)} fee</p>}
+            </td>
             <td className={td}>
               <span className="flex items-center gap-2 font-mono text-caption">
                 {shortAddress(w.address)}

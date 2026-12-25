@@ -35,6 +35,7 @@ const settingsSnapshot = (s) => ({
   'Minimum later purchase (USDT)': fromCents(s.minPurchaseCents.next),
   'Withdrawal mode': s.withdrawal.mode,
   'Minimum withdrawal (USDT)': s.withdrawal.minUsdt,
+  'Withdrawal fee (USDT)': s.withdrawal.feeUsdt ?? 1,
   'USDT (BEP20) enabled': s.payment.bep20.enabled,
   'BEP20 wallet address': s.payment.bep20.address,
   'Zelle enabled': s.payment.zelle.enabled,
@@ -293,7 +294,7 @@ const settingsDto = (s) => ({
     ]),
   ),
   minPurchase: { first: fromCents(s.minPurchaseCents.first), next: fromCents(s.minPurchaseCents.next) },
-  withdrawal: { mode: s.withdrawal.mode, minUsdt: s.withdrawal.minUsdt },
+  withdrawal: { mode: s.withdrawal.mode, minUsdt: s.withdrawal.minUsdt, feeUsdt: s.withdrawal.feeUsdt ?? 1 },
   access: { registrationOpen: s.access.registrationOpen, purchasesOpen: s.access.purchasesOpen },
   payment: {
     bep20: { enabled: s.payment.bep20.enabled, address: s.payment.bep20.address },
@@ -346,6 +347,8 @@ export async function updateSettings(req, res) {
   if (withdrawal) {
     settings.withdrawal.mode = withdrawal.mode
     settings.withdrawal.minUsdt = withdrawal.minUsdt
+    // An older admin page that does not send the fee leaves it as it is
+    if (withdrawal.feeUsdt != null) settings.withdrawal.feeUsdt = withdrawal.feeUsdt
   }
   settings.payment.bep20.enabled = payment.bep20.enabled
   settings.payment.bep20.address = payment.bep20.address

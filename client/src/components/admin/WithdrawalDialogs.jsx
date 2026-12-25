@@ -37,7 +37,12 @@ export function PaidDialog({ withdrawal, onClose, onDone }) {
           </DialogHeader>
           <div className="rounded-lg border bg-muted/50 p-3 text-caption">
             <p className="text-muted-foreground">Send exactly</p>
-            <p className="text-subheading font-bold tabular-nums">{formatUsdt(withdrawal.amount)} USDT</p>
+            <p className="text-subheading font-bold tabular-nums">{formatUsdt(withdrawal.net ?? withdrawal.amount)} USDT</p>
+            {withdrawal.fee > 0 && (
+              <p className="text-muted-foreground tabular-nums">
+                Requested {formatUsdt(withdrawal.amount)} − {formatUsdt(withdrawal.fee)} withdrawal fee
+              </p>
+            )}
             <p className="pt-1 text-muted-foreground">to ({'BNB Smart Chain'})</p>
             <p className="flex items-start gap-2 font-mono font-semibold break-all">
               {withdrawal.address}
@@ -102,7 +107,7 @@ export function RejectDialog({ withdrawal, onClose, onDone }) {
         <form onSubmit={submit} noValidate className="space-y-4">
           <DialogHeader>
             <DialogTitle className="text-subheading font-bold">Reject {withdrawal.code}</DialogTitle>
-            <DialogDescription>{formatUsdt(withdrawal.amount)} USDT goes straight back to {withdrawal.user?.fullName}’s available balance.</DialogDescription>
+            <DialogDescription>{formatUsdt(withdrawal.amount)} USDT{withdrawal.fee > 0 ? ' (the fee included)' : ''} goes straight back to {withdrawal.user?.fullName}’s available balance.</DialogDescription>
           </DialogHeader>
           <div className="space-y-1.5">
             <label htmlFor="reject-reason" className="text-caption font-semibold">

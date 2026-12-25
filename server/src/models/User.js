@@ -110,6 +110,11 @@ const userSchema = new mongoose.Schema(
 
     // Where commission withdrawals are paid (USDT, BNB Smart Chain). Changing it needs an authenticator code.
     withdrawalWallet: { address: String, updatedAt: Date },
+    // Every address the user has saved, newest last. Never shown to the user; admins see it on the profile.
+    withdrawalWalletHistory: {
+      type: [{ address: String, previousAddress: String, changedAt: Date, ip: String, _id: false }],
+      default: undefined,
+    },
 
     passwordReset: { type: emailVerificationSchema, select: false },
     // Wrong passwords / codes in a row; reaching the limit locks sign-in for a while (see loginGuard.service.js)
@@ -126,6 +131,7 @@ const userSchema = new mongoose.Schema(
         delete ret.passwordReset
         delete ret.emailVerification
         delete ret.loginAttempts
+        delete ret.withdrawalWalletHistory
         delete ret.__v
         ret.kycStatus = kycStatusOf(doc)
         if (ret.twoFactor) {

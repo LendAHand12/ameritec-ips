@@ -23,6 +23,8 @@ function friendlyError(err) {
 }
 
 function Inner({ withdrawal, chain, onClose, onDone }) {
+  // What is sent: the requested amount minus the withdrawal fee
+  const net = withdrawal.net ?? withdrawal.amount
   const { open } = useAppKit()
   const { disconnect } = useDisconnect()
   const { walletInfo } = useWalletInfo()
@@ -78,7 +80,7 @@ function Inner({ withdrawal, chain, onClose, onDone }) {
       // Someone else may have paid or rejected it since this page loaded: never send money twice
       const fresh = (await listWithdrawals({ q: withdrawal.code, limit: 1 })).data?.[0]
       if (!fresh || fresh.status !== 'pending') throw new Error('This request was already handled by someone else. Close this window to refresh the list.')
-      if (fresh.address.toLowerCase() !== withdrawal.address.toLowerCase() || fresh.amount !== withdrawal.amount) {
+      if (fresh.address.toLowerCase() !== withdrawal.address.toLowerCase() || fresh.net !== net) {
         throw new Error('This request changed. Close this window and open it again.')
       }
       if (!isAddress(withdrawal.address)) throw new Error('The destination wallet address is not valid.')
@@ -92,7 +94,7 @@ function Inner({ withdrawal, chain, onClose, onDone }) {
         abi: ERC20_TRANSFER_ABI,
         address: chain.contract,
         functionName: 'transfer',
-        args: [withdrawal.address, parseUnits(withdrawal.amount.toFixed(2), chain.decimals)],
+        args: [withdrawal.address, parseUnits(net.toFixed(2), chain.decimals)],
         chainId: chain.id,
       })
       localStorage.setItem(txKey(withdrawal.id), hash)
@@ -115,6 +117,11 @@ function Inner({ withdrawal, chain, onClose, onDone }) {
         </DialogHeader>
 
         <div className="rounded-lg border bg-muted/50 p-3 text-caption">
+          {withdrawal.fee > 0 && (
+            <p className="pb-2 text-muted-foreground tabular-nums">
+              Requested {withdrawal.amount.toFixed(2)} − {withdrawal.fee.toFixed(2)} withdrawal fee = <span className="font-semibold text-foreground">{net.toFixed(2)} USDT to send</span>
+            </p>
+          )}
           <p className="text-muted-foreground">Sending to {withdrawal.user?.fullName ?? 'the user'}</p>
           <p className="flex items-start gap-2 font-mono text-title font-semibold break-all">
             {withdrawal.address}
@@ -130,7 +137,7 @@ function Inner({ withdrawal, chain, onClose, onDone }) {
         </div>
 
         <WalletPanel
-          amount={withdrawal.amount}
+          amount={net}
           address={isConnected ? address : null}
           walletName={walletInfo?.name}
           walletIcon={walletInfo?.icon}

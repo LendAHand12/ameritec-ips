@@ -11,7 +11,11 @@ const withdrawalSchema = new mongoose.Schema(
   {
     code: { type: String, unique: true }, // WD-2026-000001
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    // What the user asked for: this whole amount leaves their balance
     amountCents: { type: Number, required: true, min: 1 },
+    // The withdrawal fee at the time of the request, kept out of the payout: the user is sent amountCents - feeCents.
+    // Older requests have none (0), and changing the fee later never touches existing requests.
+    feeCents: { type: Number, default: 0, min: 0 },
     // Snapshot of the wallet at request time: changing the saved wallet later never redirects an existing request
     address: { type: String, required: true },
     status: { type: String, enum: Object.values(WITHDRAWAL_STATUS), default: WITHDRAWAL_STATUS.PENDING, index: true },
@@ -29,5 +33,8 @@ withdrawalSchema.pre('save', async function () {
     this.code = `WD-${year}-${String(await nextSequence(`withdrawal-${year}`)).padStart(6, '0')}`
   }
 })
+
+/** What is actually sent to the user's wallet: the requested amount minus the fee. */
+export const netCents = (w) => w.amountCents - (w.feeCents ?? 0)
 
 export default mongoose.model('Withdrawal', withdrawalSchema)
